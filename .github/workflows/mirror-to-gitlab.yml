@@ -1,0 +1,49 @@
+# 仅当「GitHub 是主源、GitLab 是镜像」时启用。
+# 本项目约定 GitLab 为主源，因此本工作流默认不参与任何流程
+# （本仓库位于 GitLab，GitHub 只是被动镜像；本文件放在仓库里是为了
+#   在 GitHub 侧保留一份可复用的配置，GitLab 不会执行 .github/workflows）。
+#
+# 启用前提：
+#   GitHub 仓库 → Settings → Secrets and variables → Actions → New secret
+#   Name: GITLAB_TOKEN
+#   Value: 极狐 GitLab 的个人访问令牌，至少勾选 write_repository
+#
+# 风险：本工作流使用 --force 覆盖 GitLab 分支。
+#       任何直接在 GitLab 上的提交都会被抹掉。启用前请在群里确认
+#       “所有人只往 GitHub 提交”，否则请改用 GitLab 内置的
+#       Settings → Repository → Mirroring repositories（Push 方向）。
+
+name: mirror-to-gitlab
+
+on:
+  push:
+    branches: ['**']
+    tags: ['**']
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-to-gitlab
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push all branches and tags to GitLab
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          GITLAB_REPO: jihulab.com/fw32/fw3-agent-os.git
+        run: |
+          if [ -z "${GITLAB_TOKEN}" ]; then
+            echo "缺少 secret GITLAB_TOKEN，终止。" >&2
+            exit 1
+          fi
+          git push --prune --force \
+            "https://oauth2:${GITLAB_TOKEN}@${GITLAB_REPO}" \
+            '+refs/remotes/origin/*:refs/heads/*' \
+            '+refs/tags/*:refs/tags/*'
