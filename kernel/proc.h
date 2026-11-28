@@ -101,6 +101,7 @@ struct proc {
   int pid;                 // 进程 ID
   struct agent_info agent; // 内核持有的 Agent 元数据
   uint16 agent_lengths[AGENT_CONTEXT_SLOTS];
+  uint8 agent_ref[AGENT_CONTEXT_SLOTS]; // B2：CLOCK 引用位
   struct agent_timing agent_timing;
 
   // 使用该字段时必须持有 wait_lock：

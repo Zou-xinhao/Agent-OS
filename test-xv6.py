@@ -227,6 +227,16 @@ def test_mem_bench():
     finally:
         q.stop()
 
+def test_ctxclock():
+    q = QEMU()
+    try:
+        q.cmd("ctxclock\n")
+        q.monitor(r"^ctxclock: (OK|FAIL)", timeout=180)
+        if not any(line.rstrip() == "ctxclock: OK" for line in q.lines()):
+            q.error(r"^ctxclock: OK$")
+    finally:
+        q.stop()
+
 def test_usertests(test=""):
     timeout = 600
     opt = ""

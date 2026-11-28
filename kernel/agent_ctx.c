@@ -151,6 +151,7 @@ agent_read_record(int index, struct agent_record *record)
   }
   slot = (p->agent.head + index) % context_capacity(p);
   len = p->agent_lengths[slot];
+  p->agent_ref[slot] = 1; // B2：读过的记录获得"第二次机会"
   release(&p->lock);
 
   if (copyin(p->pagetable, p->sz, (char *)record, record_addr(p, slot),
@@ -160,6 +161,29 @@ agent_read_record(int index, struct agent_record *record)
   record->reserved = 0;
   memset(record->data + len, 0, sizeof(record->data) - len);
   return AGENT_OK;
+}
+
+// B2：CLOCK（二次机会）淘汰。
+// 被 query / read 过的格子置引用位；区满时从 head 开始扫，遇到没引用过的
+// 就淘汰它，遇到引用过的就清位并往前走一格——给它"第二次机会"。
+// 一整圈都被引用过时，扫满一圈清完位后仍淘汰 head 处那一格，绝不会空转。
+static uint
+ctx_clock_victim(struct proc *p, uint capacity)
+{
+  uint victim;
+
+  for (uint tried = 0; tried < capacity; tried++) {
+    victim = p->agent.head;
+    if (p->agent_ref[victim] == 0) {
+      p->agent.head = (p->agent.head + 1) % capacity;
+      return victim;
+    }
+    p->agent_ref[victim] = 0;
+    p->agent.head = (p->agent.head + 1) % capacity;
+  }
+  victim = p->agent.head;
+  p->agent.head = (p->agent.head + 1) % capacity;
+  return victim;
 }
 
 uint64
@@ -188,7 +212,10 @@ sys_context_push(void)
 
   acquire(&p->lock);
   capacity = context_capacity(p);
-  slot = (p->agent.head + p->agent.count) % capacity;
+  if (p->agent.count == capacity)
+    slot = ctx_clock_victim(p, capacity);
+  else
+    slot = (p->agent.head + p->agent.count) % capacity;
   if (ctx_commit(p, record_addr(p, slot)) < 0) {
     release(&p->lock);
     return AGENT_E_QUOTA;
@@ -205,11 +232,11 @@ sys_context_push(void)
       return AGENT_E_FAULT;
     }
     memmove((char *)(pa + (va & (PGSIZE - 1))), &record, sizeof(record));
-  }  p->agent_lengths[slot] = len;
-  if (p->agent.count == capacity)
-    p->agent.head = (p->agent.head + 1) % capacity;
-  else
-    p->agent.count++;
+  }
+  p->agent_lengths[slot] = len;
+  p->agent_ref[slot] = 0; // 新记录从"未被引用"开始
+  if (p->agent.count < capacity)
+    p->agent.count++; // 满时 head 已由 ctx_clock_victim 前移
   release(&p->lock);
   return AGENT_OK;
 }
@@ -236,6 +263,7 @@ sys_context_query(void)
   }
   slot = (p->agent.head + index) % context_capacity(p);
   len = p->agent_lengths[slot];
+  p->agent_ref[slot] = 1; // B2：读过的记录获得"第二次机会"
   release(&p->lock);
 
   if ((uint)buflen < len)

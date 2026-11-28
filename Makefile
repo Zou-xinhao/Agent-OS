@@ -157,6 +157,7 @@ UPROGS=\
 	$U/_agenttests\
 	$U/_agent_demo\
 	$U/_mem_bench\
+	$U/_ctxclock\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)

@@ -180,6 +180,7 @@ proc_drop_agent(struct proc *p, pagetable_t pagetable)
     uvmunmap(pagetable, AGENT_CONTEXT_BASE, p->agent.quota / PGSIZE, 1);
   memset(&p->agent, 0, sizeof(p->agent));
   memset(p->agent_lengths, 0, sizeof(p->agent_lengths));
+  memset(p->agent_ref, 0, sizeof(p->agent_ref));
   memset(&p->agent_timing, 0, sizeof(p->agent_timing));
 }
 
