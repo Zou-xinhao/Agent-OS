@@ -217,6 +217,16 @@ def test_agentdemo():
     finally:
         q.stop()
 
+def test_mem_bench():
+    q = QEMU()
+    try:
+        q.cmd("mem_bench\n")
+        q.monitor(r"^mem_bench: (OK|FAIL)", progress=r"^bench ", timeout=180)
+        if not any(line.rstrip() == "mem_bench: OK" for line in q.lines()):
+            q.error(r"^mem_bench: OK$")
+    finally:
+        q.stop()
+
 def test_usertests(test=""):
     timeout = 600
     opt = ""
