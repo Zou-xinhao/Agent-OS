@@ -235,16 +235,37 @@ def test_agentsysadmin():
     try:
         q.cmd("agentsysadmin\n")
         q.monitor(r"^agentsysadmin: (PASS|FAIL)",
-                  progress=r"^agentsysadmin: (status|worker=|history)", timeout=30)
+                  progress=r"^agentsysadmin: (round|history|quota|summary)",
+                  timeout=60)
+        time.sleep(1)
+        q.read()
         lines = q.lines()
         for expected in (
-            r"agentsysadmin: status running=[1-9][0-9]* sleeping=[0-9]+",
-            r"agentsysadmin: worker=ordinary/sleeping action=keep",
-            r"agentsysadmin: history index=1 matched",
+            r"agentsysadmin: round 1 status runnable=[0-9]+ sleeping=[0-9]+",
+            r"agentsysadmin: round [0-9]+ action=kill pid=[0-9]+ reason=budget",
+            r"agentsysadmin: round [0-9]+ kill-verify pid=[0-9]+ result=gone",
+            r"agentsysadmin: round [0-9]+ action=keep pid=[0-9]+ reason=expected-idle",
+            r"agentsysadmin: history records=[1-9][0-9]* verified=[1-9][0-9]*",
+            r"agentsysadmin: quota count=16 evicted=oldest",
+            r"agentsysadmin: summary rounds=3 kills=1 keeps=[0-9]+ records=16",
             r"agentsysadmin: PASS",
         ):
             if not any(re.fullmatch(expected, line) for line in lines):
                 q.error(expected)
+        history = [line for line in lines if line.startswith("agentsysadmin: history")]
+        if history:
+            m = re.fullmatch(
+                r"agentsysadmin: history records=([0-9]+) verified=([0-9]+)",
+                history[0])
+            if not m or m.group(1) != m.group(2):
+                q.error(r"agentsysadmin: history records=N verified=N")
+        summary = [line for line in lines if line.startswith("agentsysadmin: summary")]
+        if summary:
+            m = re.fullmatch(
+                r"agentsysadmin: summary rounds=3 kills=1 keeps=([0-9]+) records=16",
+                summary[0])
+            if not m or int(m.group(1)) < 2:
+                q.error(r"agentsysadmin: summary keeps>=2")
     finally:
         q.stop()
 

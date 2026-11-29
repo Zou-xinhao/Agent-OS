@@ -21,6 +21,10 @@ jobs:
         run: make kernel/kernel fs.img
       - name: Agent required tasks
         run: ./test-xv6.py agenttests
+      - name: Agent Context demo
+        run: ./test-xv6.py agentdemo
+      - name: Agent sysadmin scenario
+        run: ./test-xv6.py agentsysadmin
       - name: usertests
         run: ./test-xv6.py usertests
       - name: crash tests
