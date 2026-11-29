@@ -18,11 +18,21 @@ _Static_assert(sizeof(struct agent_resp) +
 _Static_assert(AGENT_MAX_PAYLOAD <= PGSIZE,
                "Tool request must fit in one page");
 
+#define QUERY_PROCESS_NAME     "query_process"
+#define READ_CONTEXT_NAME      "read_context"
+#define GET_SYSTEM_STATUS_NAME "get_system_status"
+
+static const char *const tool_names[] = {
+  [TOOL_QUERY_PROCESS] = QUERY_PROCESS_NAME,
+  [TOOL_READ_CONTEXT] = READ_CONTEXT_NAME,
+  [TOOL_GET_SYSTEM_STATUS] = GET_SYSTEM_STATUS_NAME,
+};
+
 static const char tool_list[] =
-  "1 query_process status?:used|sleeping|runnable|running|zombie "
+  "1 " QUERY_PROCESS_NAME " status?:used|sleeping|runnable|running|zombie "
   "type?:ordinary|agent\n"
-  "3 read_context index:uint\n"
-  "5 get_system_status\n";
+  "3 " READ_CONTEXT_NAME " index:uint\n"
+  "5 " GET_SYSTEM_STATUS_NAME "\n";
 
 struct tool_args {
   int state;
@@ -46,6 +56,17 @@ static int
 matches(const char *bytes, uint len, const char *s)
 {
   return len == strlen(s) && memcmp(bytes, s, len) == 0;
+}
+
+static int
+tool_id_from_name(const char *name, uint len)
+{
+  if (len == 0)
+    return AGENT_E_ARG;
+  for (uint id = 1; id < NELEM(tool_names); id++)
+    if (tool_names[id] != 0 && matches(name, len, tool_names[id]))
+      return id;
+  return AGENT_E_TOOL;
 }
 
 static int
@@ -101,11 +122,14 @@ parse_param(int tool, struct tool_args *args, const char *key, uint klen,
   return AGENT_E_ARG;
 }
 
+// 返回已解析的工具 ID，或协议错误码。
 static int
 parse_params(const struct agent_req *req, const char *payload,
              struct tool_args *args)
 {
   uint offset = req->argc * sizeof(struct agent_kv);
+  int named = req->tool_id == TOOL_BY_NAME;
+  int tool = req->tool_id;
 
   if (offset > req->payload_len)
     return AGENT_E_ARG;
@@ -115,15 +139,32 @@ parse_params(const struct agent_req *req, const char *payload,
     memmove(&kv, payload + i * sizeof(kv), sizeof(kv));
     if (kv.klen == 0 || kv.klen + kv.vlen > req->payload_len - offset)
       return AGENT_E_ARG;
-    if (parse_param(req->tool_id, args, payload + offset, kv.klen,
-                    payload + offset + kv.klen, kv.vlen) < 0)
+
+    const char *key = payload + offset;
+    const char *value = key + kv.klen;
+    if (named) {
+      for (uint j = 0; j < kv.klen + kv.vlen; j++)
+        if (key[j] == 0)
+          return AGENT_E_ARG;
+    }
+    int is_selector = matches(key, kv.klen, "tool");
+    if (named && i == 0) {
+      if (!is_selector)
+        return AGENT_E_ARG;
+      tool = tool_id_from_name(value, kv.vlen);
+      if (tool == AGENT_E_ARG)
+        return AGENT_E_ARG;
+    } else if (is_selector || (tool > 0 && parse_param(tool, args, key, kv.klen,
+                                                       value, kv.vlen) < 0)) {
       return AGENT_E_ARG;
+    }
     offset += kv.klen + kv.vlen;
   }
   if (offset != req->payload_len ||
-      (req->tool_id == TOOL_READ_CONTEXT && args->index < 0))
+      (tool == TOOL_READ_CONTEXT && args->index < 0))
     return AGENT_E_ARG;
-  return AGENT_OK;
+  // 未知名称也先完成结构校验，避免把错位或截断的请求当作未知工具。
+  return tool;
 }
 
 static uint
@@ -183,11 +224,17 @@ execute_tool(struct proc *p, uint64 addr, int len, char **scratch,
     return AGENT_E_FAULT;
   if (req.magic != AGENT_MAGIC || req.flags != 0 ||
       req.payload_len > AGENT_MAX_PAYLOAD ||
-      req.payload_len != len - sizeof(req) || req.argc > 2)
+      req.payload_len != len - sizeof(req))
     return AGENT_E_ARG;
-  if (req.tool_id != TOOL_QUERY_PROCESS && req.tool_id != TOOL_READ_CONTEXT &&
-      req.tool_id != TOOL_GET_SYSTEM_STATUS)
-    return AGENT_E_TOOL;
+  if (req.tool_id == TOOL_BY_NAME) {
+    if (req.argc == 0 || req.argc > 3)
+      return AGENT_E_ARG;
+  } else {
+    if (req.argc > 2)
+      return AGENT_E_ARG;
+    if (req.tool_id >= NELEM(tool_names) || tool_names[req.tool_id] == 0)
+      return AGENT_E_TOOL;
+  }
 
   *scratch = kalloc();
   if (*scratch == 0)
@@ -195,11 +242,12 @@ execute_tool(struct proc *p, uint64 addr, int len, char **scratch,
   if (copyin(p->pagetable, p->sz, *scratch, addr + sizeof(req),
              req.payload_len) < 0)
     return AGENT_E_FAULT;
-  if (parse_params(&req, *scratch, &args) < 0)
-    return AGENT_E_ARG;
+  int tool = parse_params(&req, *scratch, &args);
+  if (tool < 0)
+    return tool;
 
   char *data = *scratch + sizeof(struct agent_resp);
-  switch (req.tool_id) {
+  switch (tool) {
   case TOOL_QUERY_PROCESS:
     *data_len = query_process(&args, (struct agent_proc_row *)data);
     break;
@@ -217,6 +265,8 @@ execute_tool(struct proc *p, uint64 addr, int len, char **scratch,
     system_status((struct agent_system_status *)data);
     *data_len = sizeof(struct agent_system_status);
     break;
+  default:
+    return AGENT_E_TOOL;
   }
   return AGENT_OK;
 }

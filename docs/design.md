@@ -36,6 +36,10 @@ Agent Context 使用 `TRAPFRAME - 65536` 开始的独立用户映射，内核以
 
 `kernel/agent_proto.h` 定义 12 字节请求头和 12 字节响应头。使用 RISC-V 64 小端字节序。请求由头、全部键值长度描述符、按顺序排列的键和值字节组成。键和值不带 NUL，`flags` 须为 0，`payload_len` 须与实际字节数相符。响应数据紧跟头部，解码时复制到按类型对齐的对象。
 
+旧请求直接填写数字 `tool_id`，最多携带两个原有参数。按名称调用时将 `tool_id` 置为 `TOOL_BY_NAME`（0），第一对键值必须为 `tool` 和工具名称，后面接原有参数。`argc` 包含名称键值对，因此范围为 1–3。名称大小写敏感，且是非空、没有 NUL 的字节串。例如，按名称筛选运行中的 Agent 进程时，长度描述符对应 `tool=query_process`、`status=running`、`type=agent`。所有长度描述符仍集中在字节数据之前。原有数字 ID、工具列表输出和响应头布局保持兼容。
+
+缺失、重复或错位的 `tool` 选择器、空名称、名称内含 NUL 或畸形请求返回 `AGENT_E_ARG`。结构合法但名称未注册时返回 `AGENT_E_TOOL`。无论用数字还是名称选定工具，后续参数都按同一套规则验证。
+
 | 编号 | 工具与参数 | 响应数据 |
 |---|---|---|
 | 1 | `query_process`，可选 `status` 和 `type`。状态为 `used`、`sleeping`、`runnable`、`running` 或 `zombie`，类型为 `ordinary` 或 `agent` | `agent_proc_row` 数组，允许为空 |
