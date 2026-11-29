@@ -2,7 +2,7 @@
 
 2026 全国大学生计算机系统能力大赛 · 操作系统设计赛 · 华北区域赛 · 功能挑战赛道 · 赛题 proj61
 
-在 xv6-riscv（rev5）上实现 Agent 进程、结构化工具调用和上下文路径。定时及事件驱动的 Agent Loop、文件属性扩展和「Agent 系统管理员」综合场景属于选做规划。
+在 xv6-riscv（rev5）上实现 Agent 进程、结构化工具调用和上下文路径，「Agent 系统管理员」场景以多轮自主巡检形式落地。定时及事件驱动的 Agent Loop、文件属性扩展属于选做规划。
 
 > 一句话：让内核不仅能跑进程，还能"知道有个 Agent 在用工具、并且记得它刚才用过什么"。
 
@@ -59,9 +59,11 @@ gdb-multiarch -x .gdbinit
 
 ```bash
 make kernel/kernel fs.img
-./test-xv6.py agenttests  # 六轮结构化调用、上下文和进程生命周期
-./test-xv6.py usertests   # xv6 用户态回归测试
-./test-xv6.py crash       # 文件系统崩溃恢复测试
+./test-xv6.py agenttests      # 六轮结构化调用、上下文和进程生命周期
+./test-xv6.py agentdemo       # Context 区自检
+./test-xv6.py agentsysadmin   # 场景B：多轮自主巡检与处置
+./test-xv6.py usertests       # xv6 用户态回归测试
+./test-xv6.py crash           # 文件系统崩溃恢复测试
 ```
 
 也可运行 `make qemu`，在 xv6 shell 中输入 `agenttests`，看到六轮记录和 `agenttests: PASS`。从串行控制台退出 QEMU 用 Ctrl+A，再按 X。
@@ -73,7 +75,7 @@ make kernel/kernel fs.img
 ```
 kernel/       内核：proc/vm/trap/syscall/fs + 新增 agent_ctx.c agent_tool.c
 user/         用户态：shell、Agent 示例程序、测试程序
-docs/         设计文档、协作规范
+docs/         设计文档、测试报告、协作规范
 scripts/      环境检查脚本
 mkfs/         文件系统镜像工具
 Makefile
@@ -90,7 +92,7 @@ Makefile
 | 任务三 上下文路径管理 | 基础 40% | `agent_ctx.c/ proc.c` | A |
 | 任务四 文件系统扩展（属性） | 进阶 35% | `fs.c/ sysfile.c`（加分项） | B |
 | 任务五 Agent Loop 机制 | 进阶 35% | `trap.c/ proc.c`（心跳 + 事件） | A |
-| 任务六 场景B Agent 系统管理员 | 综合 25% | `user/agentsysadmin.c`（规划） | C |
+| 任务六 场景B Agent 系统管理员 | 综合 25% | `user/agentsysadmin.c`（多轮巡检） | C |
 
 原有 `sync` 使用系统调用编号 22，Agent 扩展使用 23–38。基础任务的用户态接口及数据布局见 [设计文档](docs/design.md)。调整共享接口前请按团队的协作规范协调。
 
@@ -98,7 +100,7 @@ Makefile
 
 ## 参考与借鉴声明
 
-本项目基于 MIT PDOS 的 xv6-riscv（rev5，commit `<填入 hash>`），其许可证与版权声明保留在
+本项目基于 MIT PDOS 的 xv6-riscv（rev5，commit `fa2ddcb`），其许可证与版权声明保留在
 `LICENSE` 与源码头注释中。在此基础上新增的 Agent 相关模块、系统调用与文档均为本队原创；
 如有引用第三方代码或思路，会在对应文件头部与本表登记。
 

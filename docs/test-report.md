@@ -1,0 +1,82 @@
+# 测试报告（C：验证与交付）
+
+本报告只覆盖 C 负责的验收范围：Agent 用户态接口、工具调用协议、Context 路径、场景B 系统管理员
+场景，以及 xv6 原有功能的回归。内核实现本身的单元级检查由 A、B 各自负责。
+
+## 1. 环境
+
+| 组件 | 版本 |
+|---|---|
+| 宿主 | Windows 11 + WSL2 |
+| 发行版 | Ubuntu 24.04 |
+| riscv64-linux-gnu-gcc | 13.3.0 |
+| qemu-system-riscv64 | 8.2.2 |
+| clang-format | 20.1.8（`make fmt` 用） |
+
+## 2. 用例矩阵
+
+测试入口统一为 `./test-xv6.py <name>`：脚本启动 QEMU、在 xv6 shell 里执行对应程序、按行匹配
+输出并以退出码判定结果，避免手工敲命令带来的复现差异。
+
+| 编号 | 用例 | 覆盖内容 | 结果 |
+|---|---|---|---|
+| T1 | `agenttests` | 普通父进程与 Agent 子进程共存；三个工具各两轮共六轮结构化调用；`context_push/query` 与映射区直读比对；FIFO 回绕、超额淘汰、回溯、清空；地址空间隔离；`fork`/`exec`/`sbrk` 语义；2048 次最大配额创建与回收 | PASS |
+| T2 | `agent_demo` | Context 区自检（基址、大小、空闲页、淘汰计数） | PASS |
+| T3 | `agentsysadmin` | 场景B：3 轮自主巡检、超预算判定、`kill` 处置与 `wait` 回收、处置后复核、决策链读回、Context 配额淘汰 | PASS |
+| T4 | `usertests` | xv6 原有用户态全量回归 | ALL TESTS PASSED |
+| T5 | `crash` | 日志崩溃恢复、孤儿文件 inode 恢复（`forphan` / `dorphan`） | 见第 4 节 |
+| T6 | `agentnamed` | 按工具名称调用（B 的名称协议） | BLOCKED，见第 5 节 |
+
+## 3. 复现
+
+```bash
+make kernel/kernel fs.img
+./test-xv6.py agenttests
+./test-xv6.py agentdemo
+./test-xv6.py agentsysadmin
+./test-xv6.py usertests
+./test-xv6.py crash
+```
+
+## 4. 结果摘要
+
+2026-11-29，在 `feat/c-test` 的代码上重新构建并运行：
+
+```
+agenttests: PASS
+agent_demo: PASS
+agentsysadmin: PASS
+usertests: ALL TESTS PASSED
+```
+
+`agentsysadmin` 的完整输出见 [场景B 说明](agent-sysadmin.md)，关键行：
+
+```
+agentsysadmin: round 2 action=kill pid=5 reason=budget
+agentsysadmin: round 2 kill-verify pid=5 result=gone
+agentsysadmin: history records=8 verified=8
+agentsysadmin: quota count=16 evicted=oldest
+agentsysadmin: summary rounds=3 kills=1 keeps=3 records=16
+agentsysadmin: PASS
+```
+
+## 5. 未通过项：`agentnamed`
+
+`agentnamed` 在 `feat/c-test` 上失败：
+
+```
+agenttests: FAIL line 107: call_selected(TOOL_QUERY_PROCESS, named ? "query_process" : 0, ...) == AGENT_OK
+```
+
+原因是按名称分发属于 B 的协议实现，当前内核 `kernel/agent_tool.c` 只按数字 `tool_id` 分发
+（`req.tool_id` 直接进入 `switch`），没有名称解析。该用例的验收口径写在
+[名称协议验收](agent-named-acceptance.md)，等 B 的实现合入后再启用。合入前它不计入本轮的
+通过率，也不放进 CI。
+
+## 6. 结论与遗留
+
+- C 负责的基础任务验收（T1、T2、T4）与场景B（T3）全部通过。
+- 场景B 目前是用户态轮询实现。任务五的心跳/事件仍是桩，等 A 实现后可以把 `pause(1)` 换成
+  `agent_wait`，巡检逻辑不需要改。
+- 演示视频与截图尚未产出；`demo/` 目录需要按周补充 30 秒素材。
+- `README.md` 的团队姓名与 xv6 上游 commit 仍需补齐后作为最终提交快照。
