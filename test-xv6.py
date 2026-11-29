@@ -6,6 +6,7 @@
 # ./test-xv6.py usertests  (runs usertests)
 # ./test-xv6.py -q usertests (runs the quick tests of usertests)
 # ./test-xv6.py agenttests (runs the proj61 required-task tests)
+# ./test-xv6.py agentnamed (runs the named tool/Context tests)
 # ./test-xv6.py agentdemo (runs the Agent Context demonstration)
 # ./test-xv6.py agentsysadmin (runs the one-shot Agent inspection demo)
 # ./test-xv6.py crash  (runs the crash tests)
@@ -205,6 +206,17 @@ def test_agenttests():
                   timeout=90)
         if not any(line.rstrip() == "agenttests: PASS" for line in q.lines()):
             q.error(r"^agenttests: PASS$")
+    finally:
+        q.stop()
+
+def test_agentnamed():
+    q = QEMU()
+    try:
+        q.cmd("agenttests --named\n")
+        q.monitor(r"^agentnamed: PASS$", r"^agenttests: FAIL",
+                  progress=r"^agentnamed: round ", timeout=30)
+        if not any(line.rstrip() == "agentnamed: PASS" for line in q.lines()):
+            q.error(r"^agentnamed: PASS$")
     finally:
         q.stop()
 
