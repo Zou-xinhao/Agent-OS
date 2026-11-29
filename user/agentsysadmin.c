@@ -1,9 +1,13 @@
-// 单次手动巡检。工作进程和巡检 Agent 都是本演示自己的子进程。
+// 多轮自主巡检（任务六 场景B）：Agent 自己拉起两个被监控进程，连续多轮采样
+// 系统状态与进程表，按存活预算判定异常并执行处置，最后复核 Context 里的
+// 决策链和配额淘汰行为。
 #include "kernel/param.h"
 #include "user/agent.h"
 #include "user/user.h"
 
-#define WORKER_WAIT_TICKS 10
+#define ROUNDS          3
+#define LIVENESS_BUDGET 2 // 连续存活达到该轮数即判定超预算
+#define CTX_QUOTA       4096
 
 struct tool_arg {
   const char *key;
@@ -20,6 +24,34 @@ fail(const char *step)
 {
   fprintf(2, "agentsysadmin: FAIL %s\n", step);
   return 1;
+}
+
+// Context 记录里要带轮次和 pid，内核里没有 snprintf，这里手写最小格式化。
+static char *
+put(char *p, const char *s)
+{
+  while (*s)
+    *p++ = *s++;
+  return p;
+}
+
+static char *
+put_int(char *p, int v)
+{
+  char digits[12];
+  int n = 0;
+
+  if (v < 0) {
+    *p++ = '-';
+    v = -v;
+  }
+  do {
+    digits[n++] = '0' + v % 10;
+    v /= 10;
+  } while (v > 0);
+  while (n > 0)
+    *p++ = digits[--n];
+  return p;
 }
 
 // 请求头后先排列所有长度头，再放入各键和值的字节。
@@ -56,108 +88,232 @@ call_tool(uint16 id, const struct tool_arg *args, uint16 argc)
   return reply.header.data_len;
 }
 
+// 不加过滤条件取整张进程表，返回行数。
 static int
-observe_worker(int worker)
+query_rows(struct agent_proc_row *rows, int max)
 {
-  const struct tool_arg args[] = {
-    {"type", "ordinary"},
-    {"status", "sleeping"},
-  };
-  // Worker 可能尚未执行到管道 read。等待一个 tick 后重新采样，
-  // 并限制总尝试次数，避免因调度顺序产生不稳定的判断。
-  for (int tick = 0; tick <= WORKER_WAIT_TICKS; tick++) {
-    int len = call_tool(TOOL_QUERY_PROCESS, args, 2);
-    if (len < 0 || len % sizeof(struct agent_proc_row) != 0)
-      return -1;
-    for (int offset = 0; offset < len;
-         offset += sizeof(struct agent_proc_row)) {
-      struct agent_proc_row row;
-      memmove(&row, reply.data + offset, sizeof(row));
-      if (row.pid == worker)
-        return row.type == AGENT_TYPE_NORMAL && row.state == AGENT_PROC_SLEEPING
-                 ? 0
-                 : -1;
-    }
-    if (tick == WORKER_WAIT_TICKS || pause(1) < 0)
-      break;
-  }
-  return -1;
+  int len = call_tool(TOOL_QUERY_PROCESS, 0, 0);
+
+  if (len < 0 || len % (int)sizeof(struct agent_proc_row) != 0)
+    return -1;
+  if (len / (int)sizeof(struct agent_proc_row) > max)
+    return -1;
+  memmove(rows, reply.data, len);
+  return len / sizeof(struct agent_proc_row);
 }
 
 static int
-inspect_once(int worker)
+patrol(void)
 {
-  struct agent_system_status status;
-  char status_note[] = "get_system_status result=system-running";
-  char decision_note[] = "query_process result=ordinary/sleeping action=keep";
-  char history_note[] = "read_context index=1 result=decision-confirmed";
-  const struct tool_arg history_arg = {"index", "1"};
-  struct agent_record history;
+  char note[AGENT_CONTEXT_DATA];
+  char *w;
+  struct agent_proc_row rows[NPROC];
+  struct agent_info info;
+  int gate[2];
+  int busy, idle;
+  int nrows, round;
+  int kills = 0, keeps = 0, busy_seen = 0;
 
-  if (call_tool(TOOL_GET_SYSTEM_STATUS, 0, 0) != sizeof(status))
-    return fail("system status reply");
-  memmove(&status, reply.data, sizeof(status));
-  if (status.processes[AGENT_PROC_RUNNING] == 0 ||
-      context_push(status_note, sizeof(status_note) - 1) != AGENT_OK)
-    return fail("system status or Context append");
-  printf("agentsysadmin: status running=%d sleeping=%d\n",
-         (int)status.processes[AGENT_PROC_RUNNING],
-         (int)status.processes[AGENT_PROC_SLEEPING]);
+  if (pipe(gate) < 0)
+    return fail("gate pipe");
 
-  if (observe_worker(worker) < 0)
-    return fail("expected sleeping worker");
-  // 管道上的休眠是预期的，本轮只记录决定并让 worker 保持原状。
-  if (context_push(decision_note, sizeof(decision_note) - 1) != AGENT_OK)
-    return fail("decision Context append");
-  printf("agentsysadmin: worker=ordinary/sleeping action=keep\n");
+  // 失控任务：只做只读系统调用，持续占用 CPU，用于触发超预算处置。
+  busy = fork();
+  if (busy < 0) {
+    close(gate[0]);
+    close(gate[1]);
+    return fail("busy fork");
+  }
+  if (busy == 0) {
+    close(gate[0]);
+    close(gate[1]);
+    for (;;)
+      uptime();
+  }
 
-  if (call_tool(TOOL_READ_CONTEXT, &history_arg, 1) != sizeof(history))
-    return fail("history reply");
-  memmove(&history, reply.data, sizeof(history));
-  if (history.len != sizeof(decision_note) - 1 ||
-      memcmp(history.data, decision_note, history.len) != 0 ||
-      context_push(history_note, sizeof(history_note) - 1) != AGENT_OK)
-    return fail("history verification");
-  printf("agentsysadmin: history index=1 matched\n");
+  // 预期空闲任务：阻塞在管道上，代表应当保留的正常进程。
+  idle = fork();
+  if (idle < 0) {
+    int status;
+    kill(busy);
+    wait(&status);
+    close(gate[0]);
+    close(gate[1]);
+    return fail("idle fork");
+  }
+  if (idle == 0) {
+    char ignored;
+    int result;
+    close(gate[1]);
+    result = read(gate[0], &ignored, 1);
+    close(gate[0]);
+    exit(result == 0 ? 0 : 1);
+  }
+
+  for (round = 1; round <= ROUNDS; round++) {
+    struct agent_system_status status;
+    int busy_alive = 0, idle_sleeping = 0;
+
+    if (call_tool(TOOL_GET_SYSTEM_STATUS, 0, 0) != sizeof(status))
+      return fail("system status reply");
+    memmove(&status, reply.data, sizeof(status));
+
+    w = note;
+    w = put(w, "round ");
+    w = put_int(w, round);
+    w = put(w, " status runnable=");
+    w = put_int(w, status.processes[AGENT_PROC_RUNNABLE]);
+    w = put(w, " sleeping=");
+    w = put_int(w, status.processes[AGENT_PROC_SLEEPING]);
+    if (context_push(note, w - note) != AGENT_OK)
+      return fail("status push");
+    printf("agentsysadmin: round %d status runnable=%d sleeping=%d\n", round,
+           (int)status.processes[AGENT_PROC_RUNNABLE],
+           (int)status.processes[AGENT_PROC_SLEEPING]);
+
+    nrows = query_rows(rows, NPROC);
+    if (nrows < 0)
+      return fail("query_process");
+    for (int i = 0; i < nrows; i++) {
+      if (rows[i].pid == busy && rows[i].state != AGENT_PROC_ZOMBIE)
+        busy_alive = 1;
+      if (rows[i].pid == idle && rows[i].state == AGENT_PROC_SLEEPING)
+        idle_sleeping = 1;
+    }
+
+    // 决策一：连续存活超预算 -> 处置。
+    if (busy_alive && kills == 0) {
+      busy_seen++;
+      if (busy_seen >= LIVENESS_BUDGET) {
+        int status;
+
+        if (kill(busy) < 0)
+          return fail("kill busy");
+        kills++;
+        w = note;
+        w = put(w, "round ");
+        w = put_int(w, round);
+        w = put(w, " action=kill pid=");
+        w = put_int(w, busy);
+        w = put(w, " reason=budget");
+        if (context_push(note, w - note) != AGENT_OK)
+          return fail("kill push");
+        printf("agentsysadmin: round %d action=kill pid=%d reason=budget\n",
+               round, busy);
+
+        if (wait(&status) != busy)
+          return fail("reap busy");
+        nrows = query_rows(rows, NPROC);
+        if (nrows < 0)
+          return fail("query after kill");
+        for (int i = 0; i < nrows; i++)
+          if (rows[i].pid == busy)
+            return fail("kill verify");
+
+        w = note;
+        w = put(w, "round ");
+        w = put_int(w, round);
+        w = put(w, " kill-verify pid=");
+        w = put_int(w, busy);
+        w = put(w, " result=gone");
+        if (context_push(note, w - note) != AGENT_OK)
+          return fail("verify push");
+        printf("agentsysadmin: round %d kill-verify pid=%d result=gone\n",
+               round, busy);
+      }
+    }
+
+    // 决策二：预期中的休眠 -> 保留，并记下理由。
+    if (idle_sleeping) {
+      keeps++;
+      w = note;
+      w = put(w, "round ");
+      w = put_int(w, round);
+      w = put(w, " action=keep pid=");
+      w = put_int(w, idle);
+      w = put(w, " reason=expected-idle");
+      if (context_push(note, w - note) != AGENT_OK)
+        return fail("keep push");
+      printf("agentsysadmin: round %d action=keep pid=%d "
+             "reason=expected-idle\n",
+             round, idle);
+    }
+
+    if (round < ROUNDS)
+      pause(1);
+  }
+
+  // 一轮都没判定出异常说明进程表没有反映 fork 出来的子进程，直接判失败。
+  if (kills == 0) {
+    int status;
+    kill(busy);
+    wait(&status);
+    return fail("busy not detected");
+  }
+
+  // 复核：决策链应能按最旧到最新完整读回（agent_info 需要传自身 pid）。
+  if (agent_info(getpid(), &info) < 0)
+    return fail("agent_info");
+  int verified = 0;
+  for (int i = 0; i < (int)info.count; i++) {
+    char buf[AGENT_CONTEXT_DATA];
+    int len = context_query(i, buf, sizeof(buf));
+    if (len <= 0)
+      return fail("history read");
+    verified++;
+  }
+  printf("agentsysadmin: history records=%d verified=%d\n", (int)info.count,
+         verified);
+
+  // 限额：把 Context 推到容量上限再多写一条，最旧记录应按 FIFO 被淘汰。
+  int capacity = (int)(info.quota / AGENT_CONTEXT_RECORD);
+  char oldest[AGENT_CONTEXT_DATA];
+  int oldest_len = context_query(0, oldest, sizeof(oldest));
+  if (oldest_len <= 0)
+    return fail("oldest read");
+  for (int i = 0; i <= capacity; i++) {
+    w = note;
+    w = put(w, "quota probe ");
+    w = put_int(w, i);
+    if (context_push(note, w - note) != AGENT_OK)
+      return fail("quota probe push");
+  }
+  if (agent_info(getpid(), &info) < 0)
+    return fail("agent_info after quota");
+  if ((int)info.count != capacity)
+    return fail("quota capacity");
+  char first[AGENT_CONTEXT_DATA];
+  int first_len = context_query(0, first, sizeof(first));
+  if (first_len == oldest_len && memcmp(first, oldest, first_len) == 0)
+    return fail("quota eviction");
+  printf("agentsysadmin: quota count=%d evicted=oldest\n", capacity);
+
+  close(gate[1]);
+  int idle_status;
+  if (wait(&idle_status) != idle || idle_status != 0)
+    return fail("idle worker exit");
+
+  printf("agentsysadmin: summary rounds=%d kills=%d keeps=%d records=%d\n",
+         ROUNDS, kills, keeps, (int)info.count);
   return 0;
 }
 
 int
 main(void)
 {
-  int gate[2];
-  if (pipe(gate) < 0)
-    exit(fail("worker pipe"));
-  int worker = fork();
-  if (worker < 0) {
-    close(gate[0]);
-    close(gate[1]);
-    exit(fail("worker fork"));
-  }
-  if (worker == 0) {
-    char ignored;
-    close(gate[1]);
-    int result = read(gate[0], &ignored, 1);
-    close(gate[0]);
-    exit(result == 0 ? 0 : 1);
-  }
-  close(gate[0]);
+  int admin = agent_create(AGENT_TYPE_AGENT, 0, CTX_QUOTA);
+  int status = -1;
 
-  int admin = agent_create(AGENT_TYPE_AGENT, 0, 4096);
-  if (admin == 0) {
-    close(gate[1]);
-    exit(inspect_once(worker));
+  if (admin == 0)
+    exit(patrol());
+  if (admin < 0) {
+    fprintf(2, "agentsysadmin: FAIL agent_create\n");
+    exit(1);
   }
-
-  // 父进程保留唯一的写端直到巡检结束。关闭它后 worker 正常退出，
-  // 创建 Agent 失败时也走同一条清理路径。
-  int admin_status = -1;
-  int admin_ok = admin > 0 && wait(&admin_status) == admin && admin_status == 0;
-  close(gate[1]);
-  int worker_status = -1;
-  int worker_ok = wait(&worker_status) == worker && worker_status == 0;
-  if (!admin_ok || !worker_ok)
-    exit(fail("child exit status"));
+  if (wait(&status) != admin || status != 0) {
+    fprintf(2, "agentsysadmin: FAIL child status\n");
+    exit(1);
+  }
   printf("agentsysadmin: PASS\n");
   exit(0);
 }
