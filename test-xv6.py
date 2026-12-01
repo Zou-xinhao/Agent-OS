@@ -237,6 +237,17 @@ def test_ctxclock():
     finally:
         q.stop()
 
+def test_memselftest():
+    q = QEMU()
+    try:
+        q.cmd("memselftest\n")
+        q.monitor(r"^memselftest: (OK|FAIL)", progress=r"^memselftest: ",
+                  timeout=180)
+        if not any(line.rstrip() == "memselftest: OK" for line in q.lines()):
+            q.error(r"^memselftest: OK$")
+    finally:
+        q.stop()
+
 def test_usertests(test=""):
     timeout = 600
     opt = ""
