@@ -62,6 +62,11 @@
 //   TRAMPOLINE(与内核中的那一页相同)
 #define TRAPFRAME (TRAMPOLINE - PGSIZE)
 
-// 仅供 Agent 使用的高位固定映射：位于 TRAPFRAME 之下、中间隔着 AGENT_MAX_QUOTA，其下方再留一页不映射。
-#define AGENT_CONTEXT_BASE (TRAPFRAME - AGENT_MAX_QUOTA)
+// 仅供 Agent 使用的高位固定映射（从高到低）：
+//   [AGENT_CONTEXT_TOP, TRAPFRAME)  一页不映射的保护页：上下文区越界立刻缺页，
+//                                   而不是悄悄踩进陷入帧；
+//   [AGENT_CONTEXT_BASE, AGENT_CONTEXT_TOP)  上下文区本体，最多 AGENT_MAX_QUOTA；
+//   [AGENT_HEAP_LIMIT, AGENT_CONTEXT_BASE)   一页不映射：堆的上界。
+#define AGENT_CONTEXT_BASE (TRAPFRAME - PGSIZE - AGENT_MAX_QUOTA)
+#define AGENT_CONTEXT_TOP  (AGENT_CONTEXT_BASE + AGENT_MAX_QUOTA)
 #define AGENT_HEAP_LIMIT   (AGENT_CONTEXT_BASE - PGSIZE)

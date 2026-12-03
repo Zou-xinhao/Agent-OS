@@ -9,6 +9,12 @@
 
 struct cpu cpus[NCPU];
 
+// 保护页的编译期契约：Context 区顶到陷入帧之间必须恰好留一页未映射的洞。
+// 谁把这个 PGSIZE 改小了、或者把 TOP 挪到 TRAPFRAME，编译就会失败，
+// 而不是等到运行时某次越界写把陷入帧踩坏。
+_Static_assert(AGENT_CONTEXT_TOP + PGSIZE == TRAPFRAME,
+               "exactly one unmapped guard page must sit between AGENT_CONTEXT_TOP and TRAPFRAME");
+
 struct proc proc[NPROC];
 
 struct proc *initproc;

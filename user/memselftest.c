@@ -1,11 +1,12 @@
 // 模块 A 自检：Context 区的配额、边界与回收。
 //
-// 五组断言（对应《提交计划》P2）：
+// 六组断言（G1–G5 对应《提交计划》P2，G6 对应 P3）：
 //   G1 quota    配额写满后按淘汰策略腾位，最老的让位给新记录
 //   G2 bounds   单条长度上限 240 B、缓冲区不足、下标越界、非 Agent 调用
 //   G3 rollback 回滚到空，回滚后可继续写入（head 归零）
 //   G4 isolate  两个 Agent 先后使用同一片固定高位地址，内容不串
 //   G5 reclaim  反复创建/写/退出，PCB 与 Context 页能回收且状态不残留
+//   G6 guard    Context 区之上有一页保护页，越界写立即被杀
 //
 // 输出约定：成功打印 "memselftest: OK"，失败打印
 // "memselftest: FAIL line <行号>: <断言原文>" 并以非零码退出。
@@ -65,6 +66,17 @@ wait_child(int pid)
   int status = -1;
 
   CHECK(wait(&status) == pid);
+  CHECK(status == 0);
+}
+
+// wait() 是按进程表顺序找僵尸子进程、不保证与创建顺序一致，
+// 所以批量场景只能计个数、校验状态，不能按 pid 逐个对号。
+static void
+wait_any(void)
+{
+  int status = -1;
+
+  CHECK(wait(&status) >= 0);
   CHECK(status == 0);
 }
 
@@ -240,7 +252,6 @@ group_isolate(void)
 static void
 group_reclaim(void)
 {
-  int pids[RECLAIM_BATCH];
   int round, i, pid;
 
   for (round = 0; round < RECLAIM_ROUNDS; round++) {
@@ -254,10 +265,9 @@ group_reclaim(void)
           exit(2);
         exit(0);
       }
-      pids[i] = pid;
     }
     for (i = 0; i < RECLAIM_BATCH; i++)
-      wait_child(pids[i]);
+      wait_any();
   }
 
   // 第 4 轮：状态必须干净
@@ -273,6 +283,39 @@ group_reclaim(void)
     exit(0);
   }
   wait_child(pid);
+}
+
+// G6 guard   上下文区上边界之外是一页未映射的保护页：
+//            最后一页可正常写入，越过 quota 一字节立刻缺页被杀。
+static void
+group_guard(void)
+{
+  struct agent_info info;
+  int pid, st;
+
+  pid = agent_create(AGENT_TYPE_AGENT, 0, AGENT_MAX_QUOTA);
+  CHECK(pid >= 0);
+  if (pid == 0) {
+    info = self_info();
+    // 最后一页可写（走缺页补页）
+    char *last = (char *)(info.context_base + info.quota - 1);
+    *last = 0x5a;
+    if (*last != 0x5a) {
+      printf("memselftest: FAIL last page not writable\n");
+      exit(2);
+    }
+    // 越界一字节：保护页未映射，必须触发缺页并被杀死
+    char *over = (char *)(info.context_base + info.quota);
+    *over = 0x5a;
+    // 能走到这里说明保护页被映射了（等价于没装保护页）
+    printf("memselftest: FAIL guard page writable\n");
+    exit(3);
+  }
+
+  // 子进程必须是被内核杀掉（exit(-1)），而不是自己 CHECK 失败退出 1：
+  // 这样这条断言才能区分「保护页生效」与「用例写错」。
+  CHECK(wait(&st) == pid);
+  CHECK(st == -1);
 }
 
 int
@@ -297,6 +340,8 @@ main(void)
   printf("memselftest: isolate OK\n");
   group_reclaim();
   printf("memselftest: reclaim OK\n");
+  group_guard();
+  printf("memselftest: guard OK\n");
 
   printf("memselftest: OK\n");
   exit(0);
