@@ -91,6 +91,8 @@ int             kagent_fork(int, int, uint64);
 int             agent_get_info(int, struct agent_info *);
 int             agent_heartbeat_configure(int);
 int             agent_wait_event(int);
+int             agent_subscription(int, int);
+int             agent_notify(int);
 void            agent_clock_tick(uint);
 uint64          proc_memlimit(struct proc *);
 void            proc_drop_agent(struct proc *, pagetable_t);

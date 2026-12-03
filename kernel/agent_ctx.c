@@ -342,7 +342,10 @@ sys_agent_heartbeat_stop(void)
 uint64
 sys_agent_watch(void)
 {
-  return AGENT_E_NOSYS;
+  int event;
+
+  argint(0, &event);
+  return agent_subscription(event, 1);
 }
 
 // sys_agent_wait(timeout) -> event_id | -1（超时）
@@ -359,5 +362,8 @@ sys_agent_wait(void)
 uint64
 sys_agent_unwatch(void)
 {
-  return AGENT_E_NOSYS;
+  int event;
+
+  argint(0, &event);
+  return agent_subscription(event, 0);
 }

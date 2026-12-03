@@ -87,6 +87,9 @@ struct agent_timing {
   int wait_timeout;
   int wait_result;
   int heartbeat_pending;
+  int inspect_watch;
+  int inspect_pending;
+  int creator_pid; // Original parent, including after reparenting.
 };
 
 // 每进程状态

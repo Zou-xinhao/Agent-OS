@@ -5,6 +5,7 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+#include "agent_proto.h"
 
 struct cpu cpus[NCPU];
 
@@ -328,6 +329,7 @@ forkproc(int type, int interval, uint64 quota)
     // 模块 A：Context 区改为"预留 + 惰性批量提交"，
     // 不再在 fork 时一次性提交 quota（默认 16 页），
     // 由 agent_ctx.c 在 Context 区首次访问时按 4 页一批映射。
+    np->agent_timing.creator_pid = p->pid;
     np->agent = (struct agent_info){
       .pid = np->pid,
       .type = type,
@@ -700,6 +702,57 @@ agent_heartbeat_configure(int interval)
 }
 
 int
+agent_subscription(int event, int subscribe)
+{
+  struct proc *p = myproc();
+  int rc = -1;
+  acquire(&p->lock);
+  if (p->agent.type == AGENT_TYPE_AGENT && event == AGENT_EVENT_INSPECT &&
+      (subscribe || p->agent_timing.inspect_watch)) {
+    p->agent_timing.inspect_watch = subscribe;
+    if (!subscribe)
+      p->agent_timing.inspect_pending = 0;
+    rc = subscribe ? event : 0;
+  }
+  release(&p->lock);
+  return rc;
+}
+
+int
+agent_notify(int pid)
+{
+  struct proc *sender = myproc();
+  int rc = AGENT_E_ARG;
+
+  if (sender->agent.type != AGENT_TYPE_AGENT || pid <= 0 || pid == sender->pid)
+    return rc;
+  // wait_lock stabilizes parent links. A shared adoptive parent alone must
+  // not grant permission to notify an unrelated orphan.
+  acquire(&wait_lock);
+  for (struct proc *p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    struct agent_timing *t = &p->agent_timing;
+    if (p->pid == pid && p->parent == sender->parent &&
+        t->creator_pid == sender->agent_timing.creator_pid &&
+        p->state != UNUSED && p->state != USED && p->state != ZOMBIE &&
+        !p->killed && p->agent.type == AGENT_TYPE_AGENT && t->inspect_watch) {
+      if (p->state == SLEEPING && p->chan == t) {
+        t->wait_result = AGENT_EVENT_INSPECT;
+        p->state = RUNNABLE;
+      } else if (!(p->chan == t && t->wait_result == AGENT_EVENT_INSPECT)) {
+        t->inspect_pending = 1;
+      }
+      rc = AGENT_OK;
+    }
+    release(&p->lock);
+    if (rc == AGENT_OK)
+      break;
+  }
+  release(&wait_lock);
+  return rc;
+}
+
+int
 agent_wait_event(int timeout)
 {
   struct proc *p = myproc();
@@ -715,7 +768,10 @@ agent_wait_event(int timeout)
     release(&tickslock);
     return -1;
   }
-  if (timing->heartbeat_pending) {
+  if (timing->inspect_pending) {
+    timing->inspect_pending = 0;
+    result = AGENT_EVENT_INSPECT;
+  } else if (timing->heartbeat_pending) {
     timing->heartbeat_pending = 0;
     result = AGENT_EVENT_HEARTBEAT;
   } else if (timeout != 0) {

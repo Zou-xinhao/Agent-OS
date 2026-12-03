@@ -8,6 +8,7 @@
 #define AGENT_LOOP_WAITING 1
 
 #define AGENT_EVENT_HEARTBEAT 1
+#define AGENT_EVENT_INSPECT   2
 #define AGENT_WAIT_FOREVER    (-1)
 
 #define AGENT_MAX_QUOTA      65536
