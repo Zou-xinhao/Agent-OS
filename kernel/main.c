@@ -41,5 +41,8 @@ main()
     plicinithart(); // 向 PLIC 申请设备中断
   }
 
+  // 允许用户态读 time/cycle/instret，性能计时（rdtime）要用。
+  w_scounteren(r_scounteren() | 7);
+
   scheduler();
 }

@@ -38,8 +38,15 @@ struct {
 } kmem;
 
 #define KMEM_BATCH 4  // 一次从全局空闲链表取多少页
-#define KMEM_HIGH  64 // 本核缓存超过这个数就回吐
-#define KMEM_LOW   16 // 回吐到只剩这么多
+#define KMEM_HIGH  64 // 内存充足时：本核缓存超过这个数就回吐
+#define KMEM_LOW   16 // 回吐到这个数，留一点缓冲避免反复补货
+
+// 水位自适应（见 docs/内存优化-水位与基准.md）
+// 全局空闲页低于 KMEM_LOWWATER 时，把每核的回吐阈值收紧到 KMEM_HIGH_LOW。
+// 原因：8 个核各藏 64 页 = 512 页 = 2 MiB，在 128 MiB 的机器上相当于 1.5%
+// 的物理内存"看得见、用不上"；内存紧张时这部分会拖长分配路径（先 drain 再重试）。
+#define KMEM_LOWWATER 512
+#define KMEM_HIGH_LOW 8
 
 // 每个 hart 一条私有链表。kmemcpu[i] 只由 hart i 访问，锁仅用于打断抢占，
 // 正常路径上几乎不会真正阻塞。
@@ -53,14 +60,14 @@ struct kmem_cpu kmemcpu[NCPU];
 
 // 把本核缓存回吐到全局空闲链表。调用时不能持有 kc->lock 或 kmem.lock。
 static void
-kmem_flush(int id)
+kmem_flush(int id, int low)
 {
   struct kmem_cpu *kc = &kmemcpu[id];
   struct run *head = 0, *tail = 0, *r;
   int n = 0;
 
   acquire(&kc->lock);
-  while (kc->count > KMEM_LOW) {
+  while (kc->count > low) {
     r = kc->freelist;
     kc->freelist = r->next;
     kc->count--;
@@ -108,6 +115,28 @@ freerange(void *pa_start, void *pa_end)
     kfree(p);
 }
 
+// 返回本核缓存的 (high, low) 阈值。
+// 全局空闲充足时用宽阈值（少回吐、少抢全局锁）；
+// 全局空闲低于 KMEM_LOWWATER 时收紧到 KMEM_HIGH_LOW，
+// 让页尽快回到全局空闲链表，缩短"有页却分不出来"的窗口。
+static void
+kmem_limits(int *high, int *low)
+{
+  uint64 n;
+
+  acquire(&kmem.lock);
+  n = kmem.npage;
+  release(&kmem.lock);
+
+  if (n < KMEM_LOWWATER) {
+    *high = KMEM_HIGH_LOW;
+    *low = KMEM_HIGH_LOW / 2;
+  } else {
+    *high = KMEM_HIGH;
+    *low = KMEM_LOW;
+  }
+}
+
 // 释放 pa 指向的物理页，
 // 该页通常应当来自
 // kalloc() 的返回值。（例外是
@@ -117,26 +146,30 @@ kfree(void *pa)
 {
   struct run *r;
   struct kmem_cpu *kc;
-  int flush;
+  int flush, high, low;
 
   if (((uint64)pa % PGSIZE) != 0 || (char *)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
 
-  // 填入垃圾数据，以便捕获悬空引用。
+#ifdef KMEM_DEBUG
+  // 只在调试构建里填入垃圾数据（0x01），用于捕获悬空引用。
+  // 默认关闭：省掉每次释放一页的 4 KiB 写，调试时用 -DKMEM_DEBUG 打开。
   memset(pa, 1, PGSIZE);
+#endif
 
   r = (struct run *)pa;
   kc = &kmemcpu[cpuid()];
+  kmem_limits(&high, &low);
 
   acquire(&kc->lock);
   r->next = kc->freelist;
   kc->freelist = r;
   kc->count++;
-  flush = kc->count > KMEM_HIGH;
+  flush = kc->count > high;
   release(&kc->lock);
 
   if (flush)
-    kmem_flush(cpuid());
+    kmem_flush(cpuid(), low);
 }
 
 // 全局空闲链表空了：排空其他核的缓存，把页全部搬回全局空闲链表（本核的留给调用方处理）。

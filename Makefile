@@ -156,6 +156,9 @@ UPROGS=\
 	$U/_t_stub\
 	$U/_agenttests\
 	$U/_agent_demo\
+	$U/_mem_bench\
+	$U/_ctxclock\
+	$U/_memselftest\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
@@ -187,6 +190,13 @@ QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
 
 qemu: check-qemu-version $K/kernel fs.img
 	$(QEMU) $(QEMUOPTS)
+
+# 确定性计时模式：-icount shift=0 让虚拟时钟严格按执行的指令数推进
+# （1 tick = 1 条指令的仿真时间），sleep=off 禁止 QEMU 为对齐真实时间而休眠。
+# 用途：性能基准（mem_bench）在宿主机负载波动下仍可复现；
+# 不能用于功能测试以外的时序假设——它比真实机器慢得多。
+qemu-icount: check-qemu-version $K/kernel fs.img
+	$(QEMU) $(QEMUOPTS) -icount shift=0,sleep=off
 
 .gdbinit: .gdbinit.tmpl-riscv
 	sed "s/:1234/:$(GDBPORT)/" < $^ > $@

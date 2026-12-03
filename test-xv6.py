@@ -26,7 +26,7 @@ class QEMU(object):
         if reset:
             self.build_xv6()
             self.reset_fs()
-        q = ["make", "qemu"]
+        q = ["make", os.environ.get("XV6_QEMU_TARGET", "qemu")]
         self.proc = subprocess.Popen(q, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT)
@@ -214,6 +214,37 @@ def test_agentdemo():
         q.monitor(r"^agent_demo: (PASS|FAIL)", timeout=30)
         if not any(line.rstrip() == "agent_demo: PASS" for line in q.lines()):
             q.error(r"^agent_demo: PASS$")
+    finally:
+        q.stop()
+
+def test_mem_bench():
+    q = QEMU()
+    try:
+        q.cmd("mem_bench\n")
+        q.monitor(r"^mem_bench: (OK|FAIL)", progress=r"^bench ", timeout=180)
+        if not any(line.rstrip() == "mem_bench: OK" for line in q.lines()):
+            q.error(r"^mem_bench: OK$")
+    finally:
+        q.stop()
+
+def test_ctxclock():
+    q = QEMU()
+    try:
+        q.cmd("ctxclock\n")
+        q.monitor(r"^ctxclock: (OK|FAIL)", timeout=180)
+        if not any(line.rstrip() == "ctxclock: OK" for line in q.lines()):
+            q.error(r"^ctxclock: OK$")
+    finally:
+        q.stop()
+
+def test_memselftest():
+    q = QEMU()
+    try:
+        q.cmd("memselftest\n")
+        q.monitor(r"^memselftest: (OK|FAIL)", progress=r"^memselftest: ",
+                  timeout=180)
+        if not any(line.rstrip() == "memselftest: OK" for line in q.lines()):
+            q.error(r"^memselftest: OK$")
     finally:
         q.stop()
 

@@ -296,6 +296,22 @@ r_mcounteren()
   return x;
 }
 
+// Supervisor-mode Counter-Enable：控制 U 态能读哪些计数器
+// （bit0=CY, bit1=TM, bit2=IR）。mcounteren 只放开 S 态，U 态要看这一位。
+static inline void
+w_scounteren(uint64 x)
+{
+  asm volatile("csrw scounteren, %0" : : "r"(x));
+}
+
+static inline uint64
+r_scounteren()
+{
+  uint64 x;
+  asm volatile("csrr %0, scounteren" : "=r"(x));
+  return x;
+}
+
 // machine-mode cycle counter
 static inline uint64
 r_time()
