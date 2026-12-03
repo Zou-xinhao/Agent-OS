@@ -16,7 +16,7 @@
 #include "kernel/agent_proto.h"
 #include "user/user.h"
 
-#define NMAX 400
+#define NMAX     400
 #define DATA_LEN 128
 // 用户态不 include kernel/riscv.h，这里只借用它的页大小常量。
 #define PGSIZE 4096
@@ -62,8 +62,8 @@ report(const char *name, int n)
   p99 = samples[(n * 99) / 100 >= n ? n - 1 : (n * 99) / 100];
   mx = samples[n - 1];
   // 1 tick = 100 ns
-  printf("bench %s n=%d p50=%dns p99=%dns max=%dns\n", name, n, (int)(p50 * 100),
-         (int)(p99 * 100), (int)(mx * 100));
+  printf("bench %s n=%d p50=%dns p99=%dns max=%dns\n", name, n,
+         (int)(p50 * 100), (int)(p99 * 100), (int)(mx * 100));
 }
 
 // 子进程：跑 push / query，各组之间先清空 Context 再重填。
@@ -81,7 +81,7 @@ bench_context(void)
     printf("bench query n=0 SKIP\n");
     return;
   }
-  if (pid > 0) {   // 父进程只等
+  if (pid > 0) { // 父进程只等
     wait(0);
     return;
   }
@@ -112,7 +112,8 @@ bench_context(void)
     int r = context_query(i, out, DATA_LEN);
 
     samples[n++] = rdtime() - t0;
-    if (r != DATA_LEN || out[0] != 'a' || out[DATA_LEN - 1] != buf[DATA_LEN - 1]) {
+    if (r != DATA_LEN || out[0] != 'a' ||
+        out[DATA_LEN - 1] != buf[DATA_LEN - 1]) {
       printf("bench query FAIL i=%d r=%d\n", i, r);
       exit(1);
     }
@@ -121,8 +122,8 @@ bench_context(void)
 
   // 顺便把 Context 的用量打出来，便于对照"256 B 记录 / 64 KiB 区"
   if (agent_info(getpid(), &info) == 0)
-    printf("bench ctx count=%d quota=%d base_hi=%x base_lo=%x\n", (int)info.count,
-           (int)info.quota, (uint)(info.context_base >> 32),
+    printf("bench ctx count=%d quota=%d base_hi=%x base_lo=%x\n",
+           (int)info.count, (int)info.quota, (uint)(info.context_base >> 32),
            (uint)(info.context_base & 0xffffffff));
 
   // 批量平均：把 1000 次的墙钟总量平摊，噪声比单次采样小得多
@@ -134,15 +135,15 @@ bench_context(void)
     for (i = 0; i < 1000; i++)
       context_push(buf, DATA_LEN);
     t1 = rdtime();
-    printf("bench push_batch n=1000 avg=%dns total=%dns\n", (int)((t1 - t0) * 100 / 1000),
-           (int)((t1 - t0) * 100));
+    printf("bench push_batch n=1000 avg=%dns total=%dns\n",
+           (int)((t1 - t0) * 100 / 1000), (int)((t1 - t0) * 100));
 
     t0 = rdtime();
     for (i = 0; i < 1000; i++)
       context_query(i % 256, out, DATA_LEN);
     t1 = rdtime();
-    printf("bench query_batch n=1000 avg=%dns total=%dns\n", (int)((t1 - t0) * 100 / 1000),
-           (int)((t1 - t0) * 100));
+    printf("bench query_batch n=1000 avg=%dns total=%dns\n",
+           (int)((t1 - t0) * 100 / 1000), (int)((t1 - t0) * 100));
   }
   exit(0);
 }
@@ -194,7 +195,7 @@ bench_create(void)
     uint64 t1;
 
     if (pid == 0)
-      exit(0);            // 子 Agent 立刻退出
+      exit(0); // 子 Agent 立刻退出
     t1 = rdtime();
     if (pid < 0)
       break;
