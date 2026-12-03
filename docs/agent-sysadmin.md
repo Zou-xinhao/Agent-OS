@@ -4,9 +4,7 @@
 巡检由 Agent 进程自己在用户态驱动，内核只负责观测接口、进程控制和 Context 记录，符合赛题
 「策略在用户态、状态与配额在内核」的分工。
 
-任务五的心跳与事件唤醒当前仍是桩（`agent_heartbeat_set/stop`、`agent_watch/wait/unwatch`
-返回 `AGENT_E_NOSYS`），因此本演示用 `pause(1)` 做轮次间隔；等事件机制落地后，把这一行换成
-`agent_wait` 即可，巡检循环和决策逻辑不变。
+第三轮中，巡检 Agent 调用 `agent_watch(AGENT_EVENT_INSPECT)` 并在每轮阻塞于 `agent_wait(100)`。第一、三轮由两 tick 的心跳唤醒。第二轮由演示管道通知兄弟 Agent 发起 `send_message`，内核向已订阅的巡检 Agent 投递事件。巡检结束后注销订阅。演示的“超预算”按被观测子进程连续存活两轮判定。
 
 ## 巡检流程
 
@@ -49,17 +47,20 @@ Context 配额是第二道限额：决策链写完后再写入 `capacity + 1` �
 记录，记录数稳定在 16，`context_query(0)` 读到的已不是最早那条。这样同时验证了任务三的
 「满时覆盖最旧」语义。
 
-## 实际输出
+## 第三轮三核 QEMU 输出
 
 ```
-agentsysadmin: round 1 status runnable=1 sleeping=3
-agentsysadmin: round 1 action=keep pid=6 reason=expected-idle
-agentsysadmin: round 2 status runnable=1 sleeping=4
-agentsysadmin: round 2 action=kill pid=5 reason=budget
-agentsysadmin: round 2 kill-verify pid=5 result=gone
-agentsysadmin: round 2 action=keep pid=6 reason=expected-idle
+agentsysadmin: round 1 wake=heartbeat
+agentsysadmin: round 1 status runnable=0 sleeping=5
+agentsysadmin: round 1 action=keep pid=7 reason=expected-idle
+agentsysadmin: round 2 wake=notification
+agentsysadmin: round 2 status runnable=0 sleeping=4
+agentsysadmin: round 2 action=kill pid=6 reason=budget
+agentsysadmin: round 2 kill-verify pid=6 result=gone
+agentsysadmin: round 2 action=keep pid=7 reason=expected-idle
+agentsysadmin: round 3 wake=heartbeat
 agentsysadmin: round 3 status runnable=0 sleeping=4
-agentsysadmin: round 3 action=keep pid=6 reason=expected-idle
+agentsysadmin: round 3 action=keep pid=7 reason=expected-idle
 agentsysadmin: history records=8 verified=8
 agentsysadmin: quota count=16 evicted=oldest
 agentsysadmin: summary rounds=3 kills=1 keeps=3 records=16
@@ -73,6 +74,8 @@ agentsysadmin: PASS
 
 ```bash
 make kernel/kernel fs.img
+CPUS=1 ./test-xv6.py agentevents
+CPUS=3 ./test-xv6.py agentevents
 ./test-xv6.py agentsysadmin
 ```
 
@@ -80,5 +83,4 @@ make kernel/kernel fs.img
 
 ## 验证记录
 
-2026-11-29 在 WSL2 Ubuntu 24.04、RISC-V GCC 13.3.0、QEMU 8.2.2 上构建并运行，输出与上面一致；
-同轮回归里 `agenttests`、`agent_demo`、`usertests` 均通过。详见 [测试报告](test-report.md)。
+2026-12-03，单核和三核 QEMU 均通过事件专项和自动巡检。专项用管道控制通知先到的时机，用 `agent_info` 确认接收方已阻塞后再发送后到通知，还验证注销清除待处理通知、拒绝越权以及两名订阅者同时等待时的定向投递。名称和数字两种调用均经过六轮 Context 回归。

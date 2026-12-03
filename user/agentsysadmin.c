@@ -9,15 +9,7 @@
 #define LIVENESS_BUDGET 2 // 连续存活达到该轮数即判定超预算
 #define CTX_QUOTA       4096
 
-struct tool_arg {
-  const char *key;
-  const char *value;
-};
-
-static struct {
-  struct agent_resp header;
-  char data[NPROC * sizeof(struct agent_proc_row)];
-} reply;
+#include "user/patroltool.h"
 
 static int
 fail(const char *step)
@@ -54,40 +46,6 @@ put_int(char *p, int v)
   return p;
 }
 
-// 请求头后先排列所有长度头，再放入各键和值的字节。
-static int
-call_tool(uint16 id, const struct tool_arg *args, uint16 argc)
-{
-  struct {
-    struct agent_req header;
-    char payload[64];
-  } request = {.header = {.magic = AGENT_MAGIC, .tool_id = id, .argc = argc}};
-  uint offset = argc * sizeof(struct agent_kv);
-
-  if (offset > sizeof(request.payload))
-    return -1;
-  for (uint i = 0; i < argc; i++) {
-    uint key_len = strlen(args[i].key);
-    uint value_len = strlen(args[i].value);
-    if (key_len + value_len > sizeof(request.payload) - offset)
-      return -1;
-    struct agent_kv len = {.klen = key_len, .vlen = value_len};
-    memmove(request.payload + i * sizeof(len), &len, sizeof(len));
-    memmove(request.payload + offset, args[i].key, key_len);
-    offset += key_len;
-    memmove(request.payload + offset, args[i].value, value_len);
-    offset += value_len;
-  }
-  request.header.payload_len = offset;
-  if (tool_call(&request, sizeof(request.header) + offset, &reply,
-                sizeof(reply)) != AGENT_OK ||
-      reply.header.magic != AGENT_MAGIC || reply.header.reserved != 0 ||
-      reply.header.status != AGENT_OK ||
-      reply.header.data_len > sizeof(reply.data))
-    return -1;
-  return reply.header.data_len;
-}
-
 // 不加过滤条件取整张进程表，返回行数。
 static int
 query_rows(struct agent_proc_row *rows, int max)
@@ -103,15 +61,16 @@ query_rows(struct agent_proc_row *rows, int max)
 }
 
 static int
-patrol(void)
+patrol(int signal_fd)
 {
   char note[AGENT_CONTEXT_DATA];
   char *w;
-  struct agent_proc_row rows[NPROC];
+  static struct agent_proc_row rows[NPROC];
   struct agent_info info;
   int gate[2];
   int busy, idle;
   int nrows, round;
+  int busy_reaped = 0;
   int kills = 0, keeps = 0, busy_seen = 0;
 
   if (pipe(gate) < 0)
@@ -125,6 +84,7 @@ patrol(void)
     return fail("busy fork");
   }
   if (busy == 0) {
+    close(signal_fd);
     close(gate[0]);
     close(gate[1]);
     for (;;)
@@ -145,17 +105,37 @@ patrol(void)
     char ignored;
     int result;
     close(gate[1]);
+    close(signal_fd);
     result = read(gate[0], &ignored, 1);
     close(gate[0]);
     exit(result == 0 ? 0 : 1);
   }
 
+  const char *error = 0;
+#define PATROL_FAIL(stage)                                                     \
+  do {                                                                         \
+    error = stage;                                                             \
+    goto cleanup;                                                              \
+  } while (0)
+  int watch = agent_watch(AGENT_EVENT_INSPECT);
+  if (watch < 0)
+    PATROL_FAIL("subscribe");
   for (round = 1; round <= ROUNDS; round++) {
     struct agent_system_status status;
     int busy_alive = 0, idle_sleeping = 0;
-
+    int expected = round == 2 ? AGENT_EVENT_INSPECT : AGENT_EVENT_HEARTBEAT;
+    if (round == 2) {
+      if (write(signal_fd, "!", 1) != 1)
+        PATROL_FAIL("request notification");
+    } else if (agent_heartbeat_set(2) < 0)
+      PATROL_FAIL("heartbeat start");
+    int event = agent_wait(100);
+    if (event != expected || agent_heartbeat_stop() < 0)
+      PATROL_FAIL("wake source");
+    printf("agentsysadmin: round %d wake=%s\n", round,
+           event == AGENT_EVENT_INSPECT ? "notification" : "heartbeat");
     if (call_tool(TOOL_GET_SYSTEM_STATUS, 0, 0) != sizeof(status))
-      return fail("system status reply");
+      PATROL_FAIL("system status reply");
     memmove(&status, reply.data, sizeof(status));
 
     w = note;
@@ -166,14 +146,14 @@ patrol(void)
     w = put(w, " sleeping=");
     w = put_int(w, status.processes[AGENT_PROC_SLEEPING]);
     if (context_push(note, w - note) != AGENT_OK)
-      return fail("status push");
+      PATROL_FAIL("status push");
     printf("agentsysadmin: round %d status runnable=%d sleeping=%d\n", round,
            (int)status.processes[AGENT_PROC_RUNNABLE],
            (int)status.processes[AGENT_PROC_SLEEPING]);
 
     nrows = query_rows(rows, NPROC);
     if (nrows < 0)
-      return fail("query_process");
+      PATROL_FAIL("query_process");
     for (int i = 0; i < nrows; i++) {
       if (rows[i].pid == busy && rows[i].state != AGENT_PROC_ZOMBIE)
         busy_alive = 1;
@@ -188,7 +168,7 @@ patrol(void)
         int status;
 
         if (kill(busy) < 0)
-          return fail("kill busy");
+          PATROL_FAIL("kill busy");
         kills++;
         w = note;
         w = put(w, "round ");
@@ -197,18 +177,19 @@ patrol(void)
         w = put_int(w, busy);
         w = put(w, " reason=budget");
         if (context_push(note, w - note) != AGENT_OK)
-          return fail("kill push");
+          PATROL_FAIL("kill push");
         printf("agentsysadmin: round %d action=kill pid=%d reason=budget\n",
                round, busy);
 
         if (wait(&status) != busy)
-          return fail("reap busy");
+          PATROL_FAIL("reap busy");
+        busy_reaped = 1;
         nrows = query_rows(rows, NPROC);
         if (nrows < 0)
-          return fail("query after kill");
+          PATROL_FAIL("query after kill");
         for (int i = 0; i < nrows; i++)
           if (rows[i].pid == busy)
-            return fail("kill verify");
+            PATROL_FAIL("kill verify");
 
         w = note;
         w = put(w, "round ");
@@ -217,7 +198,7 @@ patrol(void)
         w = put_int(w, busy);
         w = put(w, " result=gone");
         if (context_push(note, w - note) != AGENT_OK)
-          return fail("verify push");
+          PATROL_FAIL("verify push");
         printf("agentsysadmin: round %d kill-verify pid=%d result=gone\n",
                round, busy);
       }
@@ -233,62 +214,69 @@ patrol(void)
       w = put_int(w, idle);
       w = put(w, " reason=expected-idle");
       if (context_push(note, w - note) != AGENT_OK)
-        return fail("keep push");
+        PATROL_FAIL("keep push");
       printf("agentsysadmin: round %d action=keep pid=%d "
              "reason=expected-idle\n",
              round, idle);
     }
-
-    if (round < ROUNDS)
-      pause(1);
   }
 
   // 一轮都没判定出异常说明进程表没有反映 fork 出来的子进程，直接判失败。
   if (kills == 0) {
-    int status;
-    kill(busy);
-    wait(&status);
-    return fail("busy not detected");
+    PATROL_FAIL("busy not detected");
   }
 
   // 复核：决策链应能按最旧到最新完整读回（agent_info 需要传自身 pid）。
   if (agent_info(getpid(), &info) < 0)
-    return fail("agent_info");
+    PATROL_FAIL("agent_info");
   int verified = 0;
   for (int i = 0; i < (int)info.count; i++) {
     char buf[AGENT_CONTEXT_DATA];
     int len = context_query(i, buf, sizeof(buf));
     if (len <= 0)
-      return fail("history read");
+      PATROL_FAIL("history read");
     verified++;
   }
   printf("agentsysadmin: history records=%d verified=%d\n", (int)info.count,
          verified);
+
+  if (agent_unwatch(watch) < 0)
+    PATROL_FAIL("unsubscribe");
 
   // 限额：把 Context 推到容量上限再多写一条，最旧记录应按 FIFO 被淘汰。
   int capacity = (int)(info.quota / AGENT_CONTEXT_RECORD);
   char oldest[AGENT_CONTEXT_DATA];
   int oldest_len = context_query(0, oldest, sizeof(oldest));
   if (oldest_len <= 0)
-    return fail("oldest read");
+    PATROL_FAIL("oldest read");
   for (int i = 0; i <= capacity; i++) {
     w = note;
     w = put(w, "quota probe ");
     w = put_int(w, i);
     if (context_push(note, w - note) != AGENT_OK)
-      return fail("quota probe push");
+      PATROL_FAIL("quota probe push");
   }
   if (agent_info(getpid(), &info) < 0)
-    return fail("agent_info after quota");
+    PATROL_FAIL("agent_info after quota");
   if ((int)info.count != capacity)
-    return fail("quota capacity");
+    PATROL_FAIL("quota capacity");
   char first[AGENT_CONTEXT_DATA];
   int first_len = context_query(0, first, sizeof(first));
   if (first_len == oldest_len && memcmp(first, oldest, first_len) == 0)
-    return fail("quota eviction");
+    PATROL_FAIL("quota eviction");
   printf("agentsysadmin: quota count=%d evicted=oldest\n", capacity);
 
+cleanup:
+  close(gate[0]);
   close(gate[1]);
+  close(signal_fd);
+  if (error) {
+    if (!busy_reaped)
+      kill(busy);
+    while (wait(0) > 0) {
+    }
+    return fail(error);
+  }
   int idle_status;
   if (wait(&idle_status) != idle || idle_status != 0)
     return fail("idle worker exit");
@@ -301,19 +289,34 @@ patrol(void)
 int
 main(void)
 {
+  int gate[2];
+  if (pipe(gate) < 0)
+    exit(fail("notification pipe"));
   int admin = agent_create(AGENT_TYPE_AGENT, 0, CTX_QUOTA);
-  int status = -1;
-
-  if (admin == 0)
-    exit(patrol());
-  if (admin < 0) {
-    fprintf(2, "agentsysadmin: FAIL agent_create\n");
-    exit(1);
+  if (admin == 0) {
+    close(gate[0]);
+    exit(patrol(gate[1]));
   }
-  if (wait(&status) != admin || status != 0) {
-    fprintf(2, "agentsysadmin: FAIL child status\n");
-    exit(1);
+  if (admin < 0)
+    exit(fail("admin create"));
+  int notifier = agent_create(AGENT_TYPE_AGENT, 0, CTX_QUOTA);
+  if (notifier == 0) {
+    char token;
+    close(gate[1]);
+    exit(read(gate[0], &token, 1) == 1 && notify_pid(admin, 1) == 0 ? 0 : 1);
   }
+  close(gate[0]);
+  close(gate[1]);
+  int ok = notifier > 0;
+  if (!ok)
+    kill(admin);
+  for (int i = 0; i < (notifier > 0 ? 2 : 1); i++) {
+    int status;
+    if (wait(&status) < 0 || status)
+      ok = 0;
+  }
+  if (!ok)
+    exit(fail("child status"));
   printf("agentsysadmin: PASS\n");
   exit(0);
 }

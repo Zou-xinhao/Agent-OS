@@ -8,7 +8,8 @@
 # ./test-xv6.py agenttests (runs the proj61 required-task tests)
 # ./test-xv6.py agentnamed (runs the named tool/Context tests)
 # ./test-xv6.py agentdemo (runs the Agent Context demonstration)
-# ./test-xv6.py agentsysadmin (runs the one-shot Agent inspection demo)
+# ./test-xv6.py agentsysadmin (runs the event-driven Agent inspection demo)
+# ./test-xv6.py agentevents (checks targeted notification delivery)
 # ./test-xv6.py crash  (runs the crash tests)
 # ./test-xv6.py log (runs the log crash test)
 
@@ -261,6 +262,16 @@ def test_memselftest():
     finally:
         q.stop()
 
+def test_agentevents():
+    q = QEMU()
+    try:
+        q.cmd("agentevents\n")
+        q.monitor(r"^agentevents: (PASS|FAIL)", timeout=60)
+        if "agentevents: PASS" not in q.lines():
+            q.error(r"^agentevents: PASS$")
+    finally:
+        q.stop()
+
 def test_agentsysadmin():
     q = QEMU()
     try:
@@ -271,6 +282,11 @@ def test_agentsysadmin():
         time.sleep(1)
         q.read()
         lines = q.lines()
+        wakes = [line for line in lines if re.match(r"^agentsysadmin: round [0-9]+ wake=", line)]
+        if wakes != ["agentsysadmin: round 1 wake=heartbeat",
+                     "agentsysadmin: round 2 wake=notification",
+                     "agentsysadmin: round 3 wake=heartbeat"]:
+            q.error("expected heartbeat, notification, heartbeat in order")
         for expected in (
             r"agentsysadmin: round 1 status runnable=[0-9]+ sleeping=[0-9]+",
             r"agentsysadmin: round [0-9]+ action=kill pid=[0-9]+ reason=budget",

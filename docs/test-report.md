@@ -60,7 +60,7 @@ agentsysadmin: summary rounds=3 kills=1 keeps=3 records=16
 agentsysadmin: PASS
 ```
 
-## 5. 未通过项：`agentnamed`
+## 5. 11 月 29 日未通过项：`agentnamed`
 
 `agentnamed` 在 `feat/c-test` 上失败：
 
@@ -73,10 +73,14 @@ agenttests: FAIL line 107: call_selected(TOOL_QUERY_PROCESS, named ? "query_proc
 [名称协议验收](agent-named-acceptance.md)，等 B 的实现合入后再启用。合入前它不计入本轮的
 通过率，也不放进 CI。
 
-## 6. 结论与遗留
+## 6. 11 月 29 日结论与遗留
 
 - C 负责的基础任务验收（T1、T2、T4）与场景B（T3）全部通过。
 - 场景B 目前是用户态轮询实现。任务五的心跳/事件仍是桩，等 A 实现后可以把 `pause(1)` 换成
   `agent_wait`，巡检逻辑不需要改。
 - 演示视频与截图尚未产出；`demo/` 目录需要按周补充 30 秒素材。
 - `README.md` 的团队姓名与 xv6 上游 commit 仍需补齐后作为最终提交快照。
+
+## 7. 12 月 3 日第三轮联调
+
+B 的名称调用和通知工具已与 A 的事件等待、C 的自动巡检集成。`agentnamed` 已通过并纳入 CI。单核、三核分别运行 `agentevents` 和 `agentsysadmin` 均通过，三核另通过 `agenttests` 和 `agentdemo`。巡检实测顺序是心跳、兄弟 Agent 通知、心跳，回收一个超预算子进程并读回八条历史记录。[演示和复现命令](agent-sysadmin.md)

@@ -160,6 +160,7 @@ UPROGS=\
 	$U/_ctxclock\
 	$U/_memselftest\
 	$U/_agentsysadmin\
+	$U/_agentevents\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
