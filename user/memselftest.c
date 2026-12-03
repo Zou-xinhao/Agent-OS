@@ -135,7 +135,7 @@ group_bounds(void)
     CHECK(context_push(big, 0) == AGENT_E_ARG);  // 长度 0
     CHECK(context_push(big, -1) == AGENT_E_ARG); // 负长度
     CHECK(context_push(big, AGENT_CONTEXT_DATA + 1) ==
-          AGENT_E_QUOTA); // 超单条上限
+          AGENT_E_QUOTA);                              // 超单条上限
     CHECK(context_push(big, AGENT_CONTEXT_DATA) == 0); // 恰好 240 B 可以
     CHECK(self_info().count == 1);
 
