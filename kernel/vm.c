@@ -230,7 +230,8 @@ uvmalloc(pagetable_t pagetable, uint64 oldsz, uint64 newsz, int xperm)
       uvmdealloc(pagetable, a, oldsz);
       return 0;
     }
-    memset(mem, 0, PGSIZE);
+    // A1：kalloc() 已经是"分配 + 清零"（kalloc == kalloc_clean），
+    // 这里再 memset 一遍等于每页多写 4 KiB，纯浪费。
     if (mappages(pagetable, a, PGSIZE, (uint64)mem, PTE_R | PTE_U | xperm) !=
         0) {
       kfree(mem);
@@ -475,7 +476,7 @@ vmfault(pagetable_t pagetable, uint64 psz, uint64 va, int read)
   mem = (uint64)kalloc();
   if (mem == 0)
     return 0;
-  memset((void *)mem, 0, PGSIZE);
+  // A1：kalloc() 已清零，不再重复 memset。
   if (mappages(pagetable, va, PGSIZE, mem, PTE_W | PTE_U | PTE_R) != 0) {
     kfree((void *)mem);
     return 0;
