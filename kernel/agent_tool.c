@@ -20,11 +20,13 @@ _Static_assert(AGENT_MAX_PAYLOAD <= PGSIZE,
 
 #define QUERY_PROCESS_NAME     "query_process"
 #define READ_CONTEXT_NAME      "read_context"
+#define SEND_MESSAGE_NAME      "send_message"
 #define GET_SYSTEM_STATUS_NAME "get_system_status"
 
 static const char *const tool_names[] = {
   [TOOL_QUERY_PROCESS] = QUERY_PROCESS_NAME,
   [TOOL_READ_CONTEXT] = READ_CONTEXT_NAME,
+  [TOOL_SEND_MESSAGE] = SEND_MESSAGE_NAME,
   [TOOL_GET_SYSTEM_STATUS] = GET_SYSTEM_STATUS_NAME,
 };
 
@@ -32,12 +34,14 @@ static const char tool_list[] =
   "1 " QUERY_PROCESS_NAME " status?:used|sleeping|runnable|running|zombie "
   "type?:ordinary|agent\n"
   "3 " READ_CONTEXT_NAME " index:uint\n"
+  "4 " SEND_MESSAGE_NAME " pid:uint\n"
   "5 " GET_SYSTEM_STATUS_NAME "\n";
 
 struct tool_args {
   int state;
   int type;
   int index;
+  int pid;
 };
 
 static const uint32 wire_state[] = {
@@ -114,6 +118,10 @@ parse_param(int tool, struct tool_args *args, const char *key, uint klen,
       return AGENT_OK;
     }
   }
+  if (tool == TOOL_SEND_MESSAGE && !args->pid && matches(key, klen, "pid")) {
+    args->pid = parse_index(value, vlen);
+    return args->pid > 0 ? AGENT_OK : AGENT_E_ARG;
+  }
   if (tool == TOOL_READ_CONTEXT && args->index < 0 &&
       matches(key, klen, "index")) {
     args->index = parse_index(value, vlen);
@@ -161,7 +169,8 @@ parse_params(const struct agent_req *req, const char *payload,
     offset += kv.klen + kv.vlen;
   }
   if (offset != req->payload_len ||
-      (tool == TOOL_READ_CONTEXT && args->index < 0))
+      (tool == TOOL_READ_CONTEXT && args->index < 0) ||
+      (tool == TOOL_SEND_MESSAGE && !args->pid))
     return AGENT_E_ARG;
   // 未知名称也先完成结构校验，避免把错位或截断的请求当作未知工具。
   return tool;
@@ -211,8 +220,8 @@ user_range(uint64 addr, uint len)
 }
 
 static int
-execute_tool(struct proc *p, uint64 addr, int len, char **scratch,
-             uint32 *data_len)
+execute_tool(struct proc *p, uint64 addr, int len, uint64 resp_addr,
+             char **scratch, uint32 *data_len)
 {
   struct agent_req req;
   struct tool_args args = {.state = -1, .type = -1, .index = -1};
@@ -261,6 +270,15 @@ execute_tool(struct proc *p, uint64 addr, int len, char **scratch,
     *data_len = sizeof(record);
     break;
   }
+  case TOOL_SEND_MESSAGE: {
+    // The request is already copied in. Validate the writable reply header
+    // before changing a different process, even when both buffers overlap.
+    struct agent_resp header = {.magic = AGENT_MAGIC};
+    if (copyout(p->pagetable, p->sz, resp_addr, (char *)&header,
+                sizeof(header)) < 0)
+      return AGENT_E_FAULT;
+    return agent_notify(args.pid);
+  }
   case TOOL_GET_SYSTEM_STATUS:
     system_status((struct agent_system_status *)data);
     *data_len = sizeof(struct agent_system_status);
@@ -291,7 +309,8 @@ sys_tool_call(void)
   if (!user_range(resp_addr, resp_len))
     return AGENT_E_FAULT;
 
-  resp.status = execute_tool(p, req_addr, req_len, &scratch, &resp.data_len);
+  resp.status =
+    execute_tool(p, req_addr, req_len, resp_addr, &scratch, &resp.data_len);
   if (resp.status == AGENT_OK && resp.data_len > resp_len - sizeof(resp))
     resp.status = AGENT_E_QUOTA;
   if (resp.status < 0)

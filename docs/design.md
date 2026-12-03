@@ -71,3 +71,9 @@ make kernel/kernel fs.img
 本版可通过 `./test-xv6.py agentdemo` 运行迁移到统一 ABI 的模块 A 演示。退出回收压力测试会主动访问每个预留页，再确认进程退出时全部回收。
 
 合并候选版本已在 WSL2 Ubuntu 24.04、RISC-V GCC 13.3.0、QEMU 8.2.2 上通过构建和 clang-format 检查。QEMU 的 `agenttests` 六轮调用和全配额访问回收、`agentdemo`、完整 `usertests` 及三组崩溃恢复用例均通过。队员的内存移植与注释提交保留原作者和提交，冲突协调与验收由 Codex 辅助完成。
+
+### 巡检通知工具
+
+`tool_list` 公布 `4 send_message pid:uint`。数字模式传一对 `pid`，名称模式依次传 `tool=send_message` 和 `pid`。PID 使用正的十进制 int，缺少、重复、溢出或多余的参数返回 `AGENT_E_ARG`。成功返回 0，响应头的 `data_len` 为 0。用户缓冲区按原协议校验，响应头可写后才投递事件。
+
+接收者必须是发送 Agent 已订阅巡检事件的兄弟 Agent。对自身、普通进程、其他家庭、已退出或已注销的目标均返回 `AGENT_E_ARG`。发送方只能触发固定事件号 2，接收方用 `agent_wait` 消费通知。
