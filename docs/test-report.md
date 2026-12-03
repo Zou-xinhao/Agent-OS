@@ -84,3 +84,21 @@ agenttests: FAIL line 107: call_selected(TOOL_QUERY_PROCESS, named ? "query_proc
 ## 7. 12 月 3 日第三轮联调
 
 B 的名称调用和通知工具已与 A 的事件等待、C 的自动巡检集成。`agentnamed` 已通过并纳入 CI。单核、三核分别运行 `agentevents` 和 `agentsysadmin` 均通过，三核另通过 `agenttests` 和 `agentdemo`。巡检实测顺序是心跳、兄弟 Agent 通知、心跳，回收一个超预算子进程并读回八条历史记录。[演示和复现命令](agent-sysadmin.md)
+
+本轮完整回归对应源码 `7b15fde`，其中 A 为 `e446a48`，B 为 `5d5f052`。Codex 在 WSL2 Ubuntu 24.04 上用 clang-format 20.1.8、RISC-V GCC 和 QEMU 执行了以下命令。
+
+```sh
+make fmt && git diff --exit-code
+make clean && make -j6 kernel/kernel fs.img
+for harts in 1 3; do
+  CPUS=$harts ./test-xv6.py agentevents || exit 1
+  CPUS=$harts ./test-xv6.py agentsysadmin || exit 1
+done
+CPUS=3 ./test-xv6.py agentnamed
+CPUS=3 ./test-xv6.py agenttests
+CPUS=3 ./test-xv6.py agentdemo
+CPUS=3 ./test-xv6.py usertests
+CPUS=3 ./test-xv6.py crash
+```
+
+格式检查和干净构建通过。事件与巡检在两种核数下均报告 PASS，名称和数字调用各完成六轮，Context 演示通过。完整 `usertests` 输出 `ALL TESTS PASSED`；日志、普通文件孤儿和目录孤儿的恢复用例均通过。
