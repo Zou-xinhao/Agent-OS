@@ -25,15 +25,21 @@
 | T3 | `agentsysadmin` | 场景B：3 轮自主巡检、超预算判定、`kill` 处置与 `wait` 回收、处置后复核、决策链读回、Context 配额淘汰 | PASS |
 | T4 | `usertests` | xv6 原有用户态全量回归 | ALL TESTS PASSED |
 | T5 | `crash` | 日志崩溃恢复、孤儿文件 inode 恢复（`forphan` / `dorphan`） | 见第 4 节 |
-| T6 | `agentnamed` | 按工具名称调用（B 的名称协议） | BLOCKED，见第 5 节 |
+| T6 | `agentnamed` | 按工具名称调用（B 的名称协议） | PASS（12-03 起） |
+| T7 | `agentevents` | 心跳、订阅合并与定向唤醒 | PASS |
+| T8 | `memselftest` / `ctxclock` | 配额淘汰、回滚、隔离、回收；CLOCK 二次机会 | PASS |
 
 ## 3. 复现
 
 ```bash
 make kernel/kernel fs.img
 ./test-xv6.py agenttests
+./test-xv6.py agentnamed
 ./test-xv6.py agentdemo
+./test-xv6.py agentevents
 ./test-xv6.py agentsysadmin
+./test-xv6.py memselftest
+./test-xv6.py ctxclock
 ./test-xv6.py usertests
 ./test-xv6.py crash
 ```
@@ -60,26 +66,24 @@ agentsysadmin: summary rounds=3 kills=1 keeps=3 records=16
 agentsysadmin: PASS
 ```
 
-## 5. 11 月 29 日未通过项：`agentnamed`
+## 5. 历史阻塞项：`agentnamed`（已解除）
 
-`agentnamed` 在 `feat/c-test` 上失败：
+11 月 29 日，`agentnamed` 在 `feat/c-test` 上失败：
 
 ```
 agenttests: FAIL line 107: call_selected(TOOL_QUERY_PROCESS, named ? "query_process" : 0, ...) == AGENT_OK
 ```
 
-原因是按名称分发属于 B 的协议实现，当前内核 `kernel/agent_tool.c` 只按数字 `tool_id` 分发
-（`req.tool_id` 直接进入 `switch`），没有名称解析。该用例的验收口径写在
-[名称协议验收](agent-named-acceptance.md)，等 B 的实现合入后再启用。合入前它不计入本轮的
-通过率，也不放进 CI。
+原因是当时内核 `kernel/agent_tool.c` 只按数字 `tool_id` 分发，没有名称解析。12 月 3 日 B 的
+`1d8cb36` / `ffabf46` 合入后，该用例已通过并纳入 CI；本节保留失败记录，便于追溯。
 
 ## 6. 11 月 29 日结论与遗留
 
 - C 负责的基础任务验收（T1、T2、T4）与场景B（T3）全部通过。
-- 场景B 目前是用户态轮询实现。任务五的心跳/事件仍是桩，等 A 实现后可以把 `pause(1)` 换成
-  `agent_wait`，巡检逻辑不需要改。
+- 当时场景B 是用户态轮询实现；12 月 3 日起已改为事件驱动（心跳 + 兄弟 Agent 通知），
+  见第 7 节。
 - 演示视频与截图尚未产出；`demo/` 目录需要按周补充 30 秒素材。
-- `README.md` 的团队姓名与 xv6 上游 commit 仍需补齐后作为最终提交快照。
+- `README.md` 的团队姓名仍需补齐后作为最终提交快照。
 
 ## 7. 12 月 3 日第三轮联调
 
@@ -102,3 +106,24 @@ CPUS=3 ./test-xv6.py crash
 ```
 
 格式检查和干净构建通过。事件与巡检在两种核数下均报告 PASS，名称和数字调用各完成六轮，Context 演示通过。完整 `usertests` 输出 `ALL TESTS PASSED`；日志、普通文件孤儿和目录孤儿的恢复用例均通过。
+
+## 8. 12 月 4 日提交前复核
+
+在 `b4479d9`（C 分支最新）上重新全量构建并跑完 C 的验收集合：
+
+```sh
+make -j4 kernel/kernel
+make fs.img
+./test-xv6.py agenttests
+./test-xv6.py agentnamed
+./test-xv6.py agentdemo
+./test-xv6.py agentevents
+./test-xv6.py agentsysadmin
+./test-xv6.py memselftest
+./test-xv6.py ctxclock
+./test-xv6.py usertests
+```
+
+结果：`agenttests: PASS`、`agentnamed: PASS`、`agent_demo: PASS`、`agentevents: PASS`、
+`agentsysadmin: PASS`、`memselftest: OK`、`ctxclock: OK`、`usertests: ALL TESTS PASSED`。
+本轮没有新增失败项，可以按此快照推送。
