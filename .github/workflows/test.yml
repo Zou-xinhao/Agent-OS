@@ -30,6 +30,10 @@ jobs:
           ./test-xv6.py agentnamed
       - name: Agent sysadmin scenario
         run: ./test-xv6.py agentsysadmin
+      - name: Context quota and CLOCK eviction
+        run: |
+          ./test-xv6.py memselftest
+          ./test-xv6.py ctxclock
       - name: usertests
         run: ./test-xv6.py usertests
       - name: crash tests
