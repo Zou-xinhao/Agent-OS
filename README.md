@@ -2,7 +2,7 @@
 
 2026 全国大学生计算机系统能力大赛 · 操作系统设计赛 · 华北区域赛 · 功能挑战赛道 · 赛题 proj61
 
-在 xv6-riscv（rev5）上实现 Agent 进程、结构化工具调用和上下文路径。定时及事件驱动的 Agent Loop、文件属性扩展和「Agent 系统管理员」综合场景属于选做规划。
+在 xv6-riscv（rev5）上实现 Agent 进程、结构化工具调用与上下文路径，并提供心跳与事件驱动的 Agent Loop；「Agent 系统管理员」场景以事件驱动巡检落地。文件属性扩展（任务四）仍是桩，作为加分项留待后续。
 
 > 一句话：让内核不仅能跑进程，还能"知道有个 Agent 在用工具、并且记得它刚才用过什么"。
 
@@ -59,9 +59,16 @@ gdb-multiarch -x .gdbinit
 
 ```bash
 make kernel/kernel fs.img
-./test-xv6.py agenttests  # 六轮结构化调用、上下文和进程生命周期
-./test-xv6.py usertests   # xv6 用户态回归测试
-./test-xv6.py crash       # 文件系统崩溃恢复测试
+./test-xv6.py agenttests      # 六轮结构化调用、上下文和进程生命周期
+./test-xv6.py agentnamed      # 按工具名称调用（名称协议）
+./test-xv6.py agentdemo       # Context 区自检
+./test-xv6.py agentevents     # 心跳、订阅与定向唤醒
+./test-xv6.py agentsysadmin   # 场景B：事件驱动巡检与处置
+./test-xv6.py memselftest     # Context 配额、回滚、隔离与回收
+./test-xv6.py ctxclock        # CLOCK 二次机会淘汰
+./test-xv6.py mem_bench       # 内存分配基准（A 档优化对比）
+./test-xv6.py usertests       # xv6 用户态回归测试
+./test-xv6.py crash           # 文件系统崩溃恢复测试
 ```
 
 也可运行 `make qemu`，在 xv6 shell 中输入 `agenttests`，看到六轮记录和 `agenttests: PASS`。从串行控制台退出 QEMU 用 Ctrl+A，再按 X。
@@ -72,12 +79,27 @@ make kernel/kernel fs.img
 
 ```
 kernel/       内核：proc/vm/trap/syscall/fs + 新增 agent_ctx.c agent_tool.c
-user/         用户态：shell、Agent 示例程序、测试程序
-docs/         设计文档、协作规范
+user/         用户态：shell、Agent 示例程序、巡检与测试程序
+docs/         设计文档、测试报告、场景说明、提交计划
 scripts/      环境检查脚本
 mkfs/         文件系统镜像工具
 Makefile
 ```
+
+---
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [设计文档](docs/设计文档.md) | 基座与增量、内核机制、量化与 AI 使用声明 |
+| [设计说明](docs/design.md) | 基础任务的接口语义与验收口径 |
+| [测试报告](docs/test-report.md) | 用例矩阵、环境与回归结果 |
+| [场景B 说明](docs/agent-sysadmin.md) | 巡检流程、决策表与限额 |
+| [心跳与事件](docs/agent-heartbeat.md) | 订阅、合并与定向唤醒 |
+| [名称协议验收](docs/agent-named-acceptance.md) | 按名称调用工具的用例 |
+| [提交计划](docs/提交计划.md) | 分批次提交与截止时间安排 |
+| [协作规范](docs/协作规范.md) | 分支模型、提交与 MR 规范 |
 
 ---
 
@@ -88,9 +110,9 @@ Makefile
 | 任务一 Agent 进程与地址空间 | 基础 40% | `proc.h/ proc.c/ sysproc.c/ vm.c` | A |
 | 任务二 结构化交互接口 | 基础 40% | `agent_proto.h/ agent_tool.c/ syscall.c` | B |
 | 任务三 上下文路径管理 | 基础 40% | `agent_ctx.c/ proc.c` | A |
-| 任务四 文件系统扩展（属性） | 进阶 35% | `fs.c/ sysfile.c`（加分项） | B |
-| 任务五 Agent Loop 机制 | 进阶 35% | `trap.c/ proc.c`（心跳 + 事件） | A |
-| 任务六 场景B Agent 系统管理员 | 综合 25% | `user/agentsysadmin.c`（规划） | C |
+| 任务四 文件系统扩展（属性） | 进阶 35% | `fs.c/ sysfile.c`（桩，加分项） | B |
+| 任务五 Agent Loop 机制 | 进阶 35% | `proc.c/ agent_ctx.c`（心跳 + 事件） | A |
+| 任务六 场景B Agent 系统管理员 | 综合 25% | `user/agentsysadmin.c` `user/agentevents.c`（事件驱动巡检） | C |
 
 原有 `sync` 使用系统调用编号 22，Agent 扩展使用 23–38。基础任务的用户态接口及数据布局见 [设计文档](docs/design.md)。调整共享接口前请按团队的协作规范协调。
 
@@ -98,7 +120,7 @@ Makefile
 
 ## 参考与借鉴声明
 
-本项目基于 MIT PDOS 的 xv6-riscv（rev5，commit `<填入 hash>`），其许可证与版权声明保留在
+本项目基于 MIT PDOS 的 xv6-riscv（rev5，commit `fa2ddcb`），其许可证与版权声明保留在
 `LICENSE` 与源码头注释中。在此基础上新增的 Agent 相关模块、系统调用与文档均为本队原创；
 如有引用第三方代码或思路，会在对应文件头部与本表登记。
 

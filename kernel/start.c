@@ -58,8 +58,8 @@ timerinit()
   // 启用 sstc 扩展（即 stimecmp）。
   w_menvcfg(r_menvcfg() | MENVCFG_STCE);
 
-  // 允许 S 模式使用 stimecmp 与 time。
-  w_mcounteren(r_mcounteren() | 2);
+  // 允许 S 模式与 U 模式读 time/cycle/instret（性能计时用；U 模式另见 main.c 的 scounteren）。
+  w_mcounteren(r_mcounteren() | 7);
 
   // 请求第一个定时器中断。
   w_stimecmp(r_time() + 1000000);
