@@ -16,8 +16,11 @@
 #include "kernel/agent_proto.h"
 #include "user/user.h"
 
-#define NMAX     400
-#define DATA_LEN 128
+#define NMAX        400
+#define DATA_LEN    128
+#define CTX_RECORDS 64
+#define CTX_REPEATS 64
+#define CTX_TRIALS  7
 // 用户态不 include kernel/riscv.h，这里只借用它的页大小常量。
 #define PGSIZE 4096
 
@@ -29,7 +32,7 @@ rdtime(void)
 {
   uint64 x;
 
-  asm volatile("rdtime %0" : "=r"(x));
+  asm volatile("rdtime %0" : "=r"(x) : : "memory");
   return x;
 }
 
@@ -205,9 +208,106 @@ bench_create(void)
   report("create", n);
 }
 
-int
-main(void)
+// Read each record into the same size user buffer in both paths.
+static uint
+read_batch(const struct agent_info *info, int direct, uint *checksum)
 {
+  const struct agent_record *records = (void *)info->context_base;
+  uchar out[DATA_LEN];
+  uint total = 0;
+
+  for (int repeat = 0; repeat < CTX_REPEATS; repeat++) {
+    for (uint i = 0; i < CTX_RECORDS; i++) {
+      if (direct) {
+        uint slot = (info->head + i) % (info->quota / AGENT_CONTEXT_RECORD);
+        memmove(out, records[slot].data, sizeof(out));
+      } else if (context_query(i, out, sizeof(out)) != sizeof(out)) {
+        return 0;
+      }
+      total += out[0] + out[DATA_LEN - 1];
+    }
+  }
+  *checksum = total;
+  return 1;
+}
+
+static void
+bench_paired_reads(void)
+{
+  struct agent_info info;
+  uchar data[DATA_LEN], out[DATA_LEN];
+  uint checksum, expected = 0;
+
+  if (agent_info(getpid(), &info) < 0 ||
+      info.quota != CTX_RECORDS * AGENT_CONTEXT_RECORD)
+    goto fail;
+
+  for (uint i = 0; i < CTX_RECORDS; i++) {
+    for (uint j = 0; j < DATA_LEN; j++)
+      data[j] = (uchar)(i + j);
+    if (context_push(data, sizeof(data)) != AGENT_OK)
+      goto fail;
+    expected += data[0] + data[DATA_LEN - 1];
+  }
+  if (agent_info(getpid(), &info) < 0 || info.count != CTX_RECORDS)
+    goto fail;
+  const struct agent_record *records = (void *)info.context_base;
+  for (uint i = 0; i < CTX_RECORDS; i++) {
+    uint slot = (info.head + i) % CTX_RECORDS;
+    if (records[slot].len != sizeof(out) ||
+        context_query(i, out, sizeof(out)) != sizeof(out) ||
+        memcmp(records[slot].data, out, sizeof(out)) != 0)
+      goto fail;
+    for (uint j = 0; j < DATA_LEN; j++)
+      if (out[j] != (uchar)(i + j))
+        goto fail;
+  }
+
+  expected *= CTX_REPEATS;
+  // Warm up both read paths before recording samples.
+  for (int direct = 0; direct < 2; direct++)
+    if (!read_batch(&info, direct, &checksum) || checksum != expected)
+      goto fail;
+
+  printf(
+    "contextbench: records=%d bytes=%d reads=%d trials=%d checksum=%u unit=rdtime\n",
+    CTX_RECORDS, DATA_LEN, CTX_RECORDS * CTX_REPEATS, CTX_TRIALS, expected);
+  for (int trial = 0; trial < CTX_TRIALS; trial++) {
+    uint64 ticks[2];
+    for (int j = 0; j < 2; j++) {
+      int direct = (trial + j + 1) % 2;
+      uint64 start = rdtime();
+      int ok = read_batch(&info, direct, &checksum);
+      ticks[direct] = rdtime() - start;
+      if (!ok || checksum != expected || ticks[direct] == 0)
+        goto fail;
+    }
+    printf("contextbench: trial=%d first=%s direct=%lu syscall=%lu\n",
+           trial + 1, trial % 2 ? "syscall" : "direct", ticks[1], ticks[0]);
+  }
+  exit(0);
+
+fail:
+  printf("contextbench: FAIL record contents or measurement\n");
+  exit(1);
+}
+
+int
+main(int argc, char **argv)
+{
+  if (argc == 2 && strcmp(argv[1], "paired") == 0) {
+    int status;
+    int pid =
+      agent_create(AGENT_TYPE_AGENT, 0, CTX_RECORDS * AGENT_CONTEXT_RECORD);
+    if (pid == 0)
+      bench_paired_reads();
+    if (pid < 0 || wait(&status) != pid || status != 0) {
+      printf("contextbench: FAIL child status\n");
+      exit(1);
+    }
+    printf("contextbench: PASS\n");
+    exit(0);
+  }
   printf("mem_bench: start (rdtime 10 MHz, 1 tick = 100 ns)\n");
   bench_mem();
   bench_create();

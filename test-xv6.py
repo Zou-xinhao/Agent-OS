@@ -241,6 +241,23 @@ def test_mem_bench():
     finally:
         q.stop()
 
+def test_contextbench():
+    q = QEMU()
+    try:
+        q.cmd("mem_bench paired\n")
+        q.monitor(r"^contextbench: (PASS|FAIL)", progress=r"^contextbench: ",
+                  timeout=90)
+        samples = [m.groups() for line in q.lines() if (m := re.fullmatch(
+            r"contextbench: trial=(\d+) first=(direct|syscall) direct=([1-9]\d*) syscall=([1-9]\d*)",
+            line))]
+        expected_order = [(str(i), "direct" if i % 2 else "syscall")
+                          for i in range(1, 8)]
+        if ([row[:2] for row in samples] != expected_order or
+                "contextbench: PASS" not in q.lines()):
+            q.error("contextbench: seven paired samples and PASS")
+    finally:
+        q.stop()
+
 def test_ctxclock():
     q = QEMU()
     try:
