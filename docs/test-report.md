@@ -127,3 +127,38 @@ make fs.img
 结果：`agenttests: PASS`、`agentnamed: PASS`、`agent_demo: PASS`、`agentevents: PASS`、
 `agentsysadmin: PASS`、`memselftest: OK`、`ctxclock: OK`、`usertests: ALL TESTS PASSED`。
 本轮没有新增失败项，可以按此快照推送。
+
+## 9. 12 月 8 日第四轮 Context 性能与冻结回归
+
+本轮从比赛 GitLab `dev`（`0643aa2`）构建候选源码。本地合并提交为 `d81a181014f13c676c2bb67a1fb2453991168b16`，基准代码提交为 `557606ee2271989423e9b6842e75dfb0ffaf9129`。比赛 `dev` 已包含第三轮的 A、B、C。A 分支上的新保护页和 `memstress` 仍待评审。
+
+### 配对测量
+
+同一个 Agent 写入 64 条 Context 记录，每条载荷 128 字节。计时前逐条比较两种读取结果的所有字节，并按预期数据核对索引顺序。每次测量预热两条路径，之后做 7 组配对试验。每组让两条路径各读取同一批记录 64 遍（共 4,096 次），都复制 128 字节到同一大小的用户缓冲区，核对累计校验值。相邻组交换先测的路径。运行期间保留原记录。
+
+计量单位是 QEMU RISC-V `rdtime` 计数。表中耗时是各路径七个批次的中位数，倍率用同一配置下的两个中位数相除。测量涵盖该模拟器里的批量读回、数据复制和系统调用往返。耗时受宿主机负载和 QEMU 配置影响。
+
+| QEMU hart 数 | 映射直读中位数 | `context_query` 中位数 | 系统调用耗时 / 直读耗时 |
+|---|---:|---:|---:|
+| 1 | 7,905 | 647,103 | 81.86× |
+| 3 | 7,700 | 659,018 | 85.59× |
+
+七组样本、先后顺序及校验值见 [单核原始输出](evidence/round4-context-1hart.txt) 和 [三核原始输出](evidence/round4-context-3hart.txt)。
+
+### 复现和回归
+
+Codex 在 WSL2 Ubuntu 24.04 使用 RISC-V GCC 13.3.0、QEMU 8.2.2 和 clang-format 20.1.8。基准由 `mem_bench paired` 执行，原来的 `mem_bench` 入口仍运行内存路径微基准。
+
+```sh
+make fmt && git diff --exit-code
+make clean && make -j6 kernel/kernel fs.img
+for harts in 1 3; do
+  CPUS=$harts ./test-xv6.py contextbench || exit 1
+  CPUS=$harts ./test-xv6.py agentevents || exit 1
+done
+for suite in agentnamed agenttests agentdemo agentsysadmin ctxclock memselftest usertests crash; do
+  CPUS=3 ./test-xv6.py "$suite" || exit 1
+done
+```
+
+格式检查和干净构建均通过。单核与三核的 `contextbench`、`agentevents` 均通过。三核的数字与名称调用各完成六轮，Context 演示、自动巡检、CLOCK 淘汰、配额和隔离测试均通过。完整 `usertests` 输出 `ALL TESTS PASSED`，日志恢复、普通文件孤儿恢复和目录孤儿恢复均通过。此版本作为本轮冻结候选，记录与源码一起交接。

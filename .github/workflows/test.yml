@@ -34,6 +34,8 @@ jobs:
         run: |
           ./test-xv6.py memselftest
           ./test-xv6.py ctxclock
+      - name: Context read paired benchmark
+        run: ./test-xv6.py contextbench
       - name: usertests
         run: ./test-xv6.py usertests
       - name: crash tests
