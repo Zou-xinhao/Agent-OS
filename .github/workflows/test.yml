@@ -21,6 +21,19 @@ jobs:
         run: make kernel/kernel fs.img
       - name: Agent required tasks
         run: ./test-xv6.py agenttests
+      - name: Agent Context demo
+        run: ./test-xv6.py agentdemo
+      - name: Agent event delivery and named-tool compatibility
+        run: |
+          CPUS=1 ./test-xv6.py agentevents
+          CPUS=3 ./test-xv6.py agentevents
+          ./test-xv6.py agentnamed
+      - name: Agent sysadmin scenario
+        run: ./test-xv6.py agentsysadmin
+      - name: Context quota and CLOCK eviction
+        run: |
+          ./test-xv6.py memselftest
+          ./test-xv6.py ctxclock
       - name: usertests
         run: ./test-xv6.py usertests
       - name: crash tests
