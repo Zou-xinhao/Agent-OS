@@ -10,7 +10,7 @@
 #   sh tools/demo.sh env         # 1) 环境与仓库自报家门
 #   sh tools/demo.sh build       # 2) 清理构建 + 生成文件系统镜像
 #   sh tools/demo.sh guard       # 3) 地址空间保护页的编译期证据
-#   sh tools/demo.sh tests       # 4) 四套功能验收（约 30 秒）
+#   sh tools/demo.sh tests       # 4) 六套功能验收（约 60 秒）
 #   sh tools/demo.sh bench       # 5) 指令量口径基准，跑三轮（约 90 秒）
 #   sh tools/demo.sh usertests   # 6) xv6 原生全量回归（约 90 秒）
 #   sh tools/demo.sh interactive # 7) 进 QEMU 手工演示（视频里手敲用）
@@ -139,11 +139,13 @@ cmd_guard() {
 
 cmd_tests() {
   say "4 功能验收（每套用例自带正例与反例）"
-  note "预期：agenttests PASS、memselftest OK、ctxclock OK、memstress OK。"
+  note "预期：agenttests PASS、memselftest OK、ctxclock OK、memstress OK、agentevents PASS、agentsysadmin PASS。"
   run_test test-agenttests agenttests
   run_test test-memselftest memselftest
   run_test test-ctxclock ctxclock
   run_test test-memstress memstress
+  run_test test-agentevents agentevents
+  run_test test-agentsysadmin agentsysadmin
 }
 
 cmd_bench() {
