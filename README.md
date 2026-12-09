@@ -67,6 +67,7 @@ make kernel/kernel fs.img
 ./test-xv6.py memselftest     # Context 配额、回滚、隔离与回收
 ./test-xv6.py ctxclock        # CLOCK 二次机会淘汰
 ./test-xv6.py mem_bench       # 内存分配基准（A 档优化对比）
+./test-xv6.py contextbench    # Context 直读与系统调用配对测量
 ./test-xv6.py usertests       # xv6 用户态回归测试
 ./test-xv6.py crash           # 文件系统崩溃恢复测试
 ```
@@ -100,6 +101,7 @@ Makefile
 | [名称协议验收](docs/agent-named-acceptance.md) | 按名称调用工具的用例 |
 | [提交计划](docs/提交计划.md) | 分批次提交与截止时间安排 |
 | [协作规范](docs/协作规范.md) | 分支模型、提交与 MR 规范 |
+| [性能原始数据](docs/evidence/) | 第四轮 Context 配对测量的单核/三核输出 |
 
 ---
 

@@ -128,7 +128,7 @@ make fs.img
 `agentsysadmin: PASS`、`memselftest: OK`、`ctxclock: OK`、`usertests: ALL TESTS PASSED`。
 本轮没有新增失败项，可以按此快照推送。
 
-## 8. 12 月 8 日第四轮 Context 性能与冻结回归
+## 9. 12 月 8 日第四轮 Context 性能与冻结回归
 
 本轮从比赛 GitLab `dev`（`0643aa2`）构建候选源码。本地合并提交为 `d81a181014f13c676c2bb67a1fb2453991168b16`，基准代码提交为 `557606ee2271989423e9b6842e75dfb0ffaf9129`。比赛 `dev` 已包含第三轮的 A、B、C。A 分支上的新保护页和 `memstress` 仍待评审。
 
