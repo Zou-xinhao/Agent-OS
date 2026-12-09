@@ -18,7 +18,9 @@
 #define AGENT_E_IO    (-6) // 文件系统 I/O 失败
 #define AGENT_E_NOSYS (-7) // 功能未实现
 
-// 工具编号（sys_tool_call 的 tool_id）
+// 工具编号（sys_tool_call 的 tool_id）。0 使用第一个键值对 tool 指定名称；
+// 其余参数与数字 ID 模式一致，argc 包含这个额外的键值对。
+#define TOOL_BY_NAME           0
 #define TOOL_QUERY_PROCESS     1
 #define TOOL_QUERY_FILE        2
 #define TOOL_READ_CONTEXT      3

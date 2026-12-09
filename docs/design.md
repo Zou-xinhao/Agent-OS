@@ -36,6 +36,10 @@ Agent Context 使用 `TRAPFRAME - 65536` 开始的独立用户映射，内核以
 
 `kernel/agent_proto.h` 定义 12 字节请求头和 12 字节响应头。使用 RISC-V 64 小端字节序。请求由头、全部键值长度描述符、按顺序排列的键和值字节组成。键和值不带 NUL，`flags` 须为 0，`payload_len` 须与实际字节数相符。响应数据紧跟头部，解码时复制到按类型对齐的对象。
 
+旧请求直接填写数字 `tool_id`，最多携带两个原有参数。按名称调用时将 `tool_id` 置为 `TOOL_BY_NAME`（0），第一对键值必须为 `tool` 和工具名称，后面接原有参数。`argc` 包含名称键值对，因此范围为 1–3。名称大小写敏感，且是非空、没有 NUL 的字节串。例如，按名称筛选运行中的 Agent 进程时，长度描述符对应 `tool=query_process`、`status=running`、`type=agent`。所有长度描述符仍集中在字节数据之前。原有数字 ID、工具列表输出和响应头布局保持兼容。
+
+缺失、重复或错位的 `tool` 选择器、空名称、名称内含 NUL 或畸形请求返回 `AGENT_E_ARG`。结构合法但名称未注册时返回 `AGENT_E_TOOL`。无论用数字还是名称选定工具，后续参数都按同一套规则验证。
+
 | 编号 | 工具与参数 | 响应数据 |
 |---|---|---|
 | 1 | `query_process`，可选 `status` 和 `type`。状态为 `used`、`sleeping`、`runnable`、`running` 或 `zombie`，类型为 `ordinary` 或 `agent` | `agent_proc_row` 数组，允许为空 |
@@ -67,3 +71,9 @@ make kernel/kernel fs.img
 本版可通过 `./test-xv6.py agentdemo` 运行迁移到统一 ABI 的模块 A 演示。退出回收压力测试会主动访问每个预留页，再确认进程退出时全部回收。
 
 合并候选版本已在 WSL2 Ubuntu 24.04、RISC-V GCC 13.3.0、QEMU 8.2.2 上通过构建和 clang-format 检查。QEMU 的 `agenttests` 六轮调用和全配额访问回收、`agentdemo`、完整 `usertests` 及三组崩溃恢复用例均通过。队员的内存移植与注释提交保留原作者和提交，冲突协调与验收由 Codex 辅助完成。
+
+### 巡检通知工具
+
+`tool_list` 公布 `4 send_message pid:uint`。数字模式传一对 `pid`，名称模式依次传 `tool=send_message` 和 `pid`。PID 使用正的十进制 int，缺少、重复、溢出或多余的参数返回 `AGENT_E_ARG`。成功返回 0，响应头的 `data_len` 为 0。用户缓冲区按原协议校验，响应头可写后才投递事件。
+
+接收者必须是发送 Agent 已订阅巡检事件的兄弟 Agent。对自身、普通进程、其他家庭、已退出或已注销的目标均返回 `AGENT_E_ARG`。发送方只能触发固定事件号 2，接收方用 `agent_wait` 消费通知。
