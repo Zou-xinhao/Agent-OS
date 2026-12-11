@@ -462,7 +462,7 @@ vmfault(pagetable_t pagetable, uint64 psz, uint64 va, int read)
   uint64 mem;
 
   if (va >= psz) {
-    if (va >= AGENT_CONTEXT_BASE && va < TRAPFRAME) {
+    if (va >= AGENT_CONTEXT_BASE && va < AGENT_CONTEXT_TOP) {
       struct proc *p = myproc();
       if (p != 0 && p->pagetable == pagetable)
         return agent_context_fault(p, va);

@@ -279,6 +279,17 @@ def test_memselftest():
     finally:
         q.stop()
 
+def test_memstress():
+    q = QEMU()
+    try:
+        q.cmd("memstress\n")
+        q.monitor(r"^memstress: (OK|FAIL)", progress=r"^memstress: ",
+                  timeout=300)
+        if not any(line.rstrip() == "memstress: OK" for line in q.lines()):
+            q.error(r"^memstress: OK$")
+    finally:
+        q.stop()
+
 def test_agentevents():
     q = QEMU()
     try:

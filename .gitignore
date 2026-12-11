@@ -21,3 +21,4 @@ user/_*
 mkfs/mkfs
 .gdbinit
 user/usys.S
+test-xv6.out

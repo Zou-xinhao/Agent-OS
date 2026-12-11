@@ -159,6 +159,7 @@ UPROGS=\
 	$U/_mem_bench\
 	$U/_ctxclock\
 	$U/_memselftest\
+	$U/_memstress\
 	$U/_agentsysadmin\
 	$U/_agentevents\
 
