@@ -1,0 +1,10 @@
+Namespace(testrex='memselftest', q=False)
+memselftest: normal process rejected
+memselftest: quota-evict OK
+memselftest: bounds OK
+memselftest: rollback OK
+memselftest: isolate OK
+memselftest: reclaim OK
+memselftest: guard OK
+memselftest: OK
+memselftest: OK

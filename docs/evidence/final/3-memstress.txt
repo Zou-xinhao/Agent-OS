@@ -1,0 +1,6 @@
+Namespace(testrex='memstress', q=False)
+memstress: concurrent agents=4 records=1024 ns/rec=23860 ok
+memstress: pressure held=96MB refused=1 recover=ok
+memstress: reclaim rounds=3 agents=19 ok
+memstress: OK
+memstress: OK

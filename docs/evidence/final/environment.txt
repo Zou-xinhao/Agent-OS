@@ -1,0 +1,12 @@
+source=efbec79954d2eadf18a66dced1a2add482c4794c
+subject=[C0] 校验工具链失败路径并加入真实串口录制工具
+Linux 6.18.33.1-microsoft-standard-WSL2
+riscv64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)
+Copyright (c) 2003-2023 Fabrice Bellard and the QEMU Project developers
+Python 3.12.3
+clang-format version 20.1.8

@@ -1,0 +1,2 @@
+Namespace(testrex='agentdemo', q=False)
+agent_demo: PASS

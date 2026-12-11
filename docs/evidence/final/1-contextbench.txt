@@ -1,0 +1,11 @@
+Namespace(testrex='contextbench', q=False)
+contextbench: records=64 bytes=128 reads=4096 trials=7 checksum=778240 unit=rdtime
+contextbench: trial=1 first=direct direct=9734 syscall=670275
+contextbench: trial=2 first=syscall direct=7241 syscall=659214
+contextbench: trial=3 first=direct direct=7567 syscall=659595
+contextbench: trial=4 first=syscall direct=7714 syscall=647234
+contextbench: trial=5 first=direct direct=7838 syscall=653241
+contextbench: trial=6 first=syscall direct=7635 syscall=650825
+contextbench: trial=7 first=direct direct=7722 syscall=643095
+contextbench: PASS
+contextbench: PASS

@@ -162,3 +162,28 @@ done
 ```
 
 格式检查和干净构建均通过。单核与三核的 `contextbench`、`agentevents` 均通过。三核的数字与名称调用各完成六轮，Context 演示、自动巡检、CLOCK 淘汰、配额和隔离测试均通过。完整 `usertests` 输出 `ALL TESTS PASSED`，日志恢复、普通文件孤儿恢复和目录孤儿恢复均通过。此版本作为本轮冻结候选，记录与源码一起交接。
+
+## 10. 12 月 11 日最终候选验收
+
+比赛基线为 GitLab `dev` 的 `449412a`，实测源码为 `efbec79954d2eadf18a66dced1a2add482c4794c`。在 WSL2 Ubuntu 24.04 的独立干净检出中，从仓库外目录用 `sh /path/to/agent-os/tools/demo.sh all` 运行验收。工具链为 RISC-V GCC 13.3.0、QEMU 8.2.2、Python 3.12.3、clang-format 20.1.8。
+
+| 检查 | 实测结果 |
+|---|---|
+| 工具链、格式和构建 | 格式检查通过，内核和文件系统镜像成功构建 |
+| 单核与三核 | 事件投递、自动巡检和配对性能用例均通过 |
+| 三核 Agent 功能 | 数字与名称调用均完成六轮，Context 演示、配额与保护页、CLOCK 和内存压力专项均通过 |
+| xv6 完整回归 | `ALL TESTS PASSED` |
+| 崩溃恢复 | 日志恢复、普通文件孤儿恢复、目录孤儿恢复均通过 |
+
+用替代命令模拟 clang-format 版本 21.0.0，脚本返回非零并停在构建前。日志记录每一步的单独退出码。 [执行清单](evidence/final/results.tsv) · [格式版本负例](evidence/final/format-reject.txt) · [完整用户态回归](evidence/final/3-usertests.txt) · [崩溃恢复](evidence/final/3-crash.txt)
+
+### 最终候选的 Context 读回性能
+
+同一 Agent 在两条路径中读取同一批 64 条记录，每条载荷 128 字节。计时前逐字节核对，七组配对中交换测试顺序，每条路径每组完成 4,096 次复制。表中为七组的中位数，单位是 QEMU `rdtime` 计数。倍率为系统调用耗时除以直读耗时。
+
+| QEMU hart 数 | 映射区直读 | `context_query` | 耗时比 |
+|---|---:|---:|---:|
+| 1 | 7,714 | 653,241 | 84.68× |
+| 3 | 8,236 | 646,594 | 78.51× |
+
+上述数据为最终验收批次的测量。录制时再次独立运行了同一基准，视频中的数字以对应串口为准。 [单核原始数据](evidence/final/1-contextbench.txt) · [三核原始数据](evidence/final/3-contextbench.txt) · [录制说明](../demo/README.md)

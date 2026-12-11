@@ -1,0 +1,8 @@
+Namespace(testrex='agenttests', q=False)
+agenttests: round 1: query_process: found current Agent
+agenttests: round 2: get_system_status: scheduler active
+agenttests: round 3: read_context: verified first result
+agenttests: round 4: query_process: found current Agent
+agenttests: round 5: get_system_status: scheduler active
+agenttests: round 6: read_context: verified first result
+agenttests: PASS

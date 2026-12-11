@@ -1,0 +1,16 @@
+Namespace(testrex='agentsysadmin', q=False)
+agentsysadmin: round 1 wake=heartbeat
+agentsysadmin: round 1 status runnable=0 sleeping=5
+agentsysadmin: round 1 action=keep pid=7 reason=expected-idle
+agentsysadmin: round 2 wake=notification
+agentsysadmin: round 2 status runnable=0 sleeping=4
+agentsysadmin: round 2 action=kill pid=6 reason=budget
+agentsysadmin: round 2 kill-verify pid=6 result=gone
+agentsysadmin: round 2 action=keep pid=7 reason=expected-idle
+agentsysadmin: round 3 wake=heartbeat
+agentsysadmin: round 3 status runnable=0 sleeping=4
+agentsysadmin: round 3 action=keep pid=7 reason=expected-idle
+agentsysadmin: history records=8 verified=8
+agentsysadmin: quota count=16 evicted=oldest
+agentsysadmin: summary rounds=3 kills=1 keeps=3 records=16
+agentsysadmin: PASS
