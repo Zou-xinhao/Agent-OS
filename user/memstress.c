@@ -18,11 +18,11 @@
 // 并发 Agent 数：QEMU 给 3 个 hart，4 个 Agent 已能覆盖"多核同时提交"。
 #define CONC_AGENTS 4
 // 压力阶段每次 sbrk 的粒度与上限（128 MiB 机器上留出内核与 shell 的余量）。
-#define CHUNK (8 * 1024 * 1024)
+#define CHUNK        (8 * 1024 * 1024)
 #define PRESSURE_MAX (96 * 1024 * 1024)
 // 回收阶段：轮数 × 每轮 Agent 数。
-#define RECLAIM_ROUNDS 3
-#define RECLAIM_BATCH 6
+#define RECLAIM_ROUNDS  3
+#define RECLAIM_BATCH   6
 #define RECLAIM_RECORDS 8
 
 #define CHECK(condition)                                                       \
@@ -105,11 +105,14 @@ phase_concurrent(void)
       CHECK(self_info().count == (uint32)cap);
       // 抽查三条：最老、中间、最新，都必须原样读回（并发下最易串槽）。
       fill(buf, 0);
-      CHECK(query_rec(0, back, DATA_LEN) == DATA_LEN && memcmp(buf, back, DATA_LEN) == 0);
+      CHECK(query_rec(0, back, DATA_LEN) == DATA_LEN &&
+            memcmp(buf, back, DATA_LEN) == 0);
       fill(buf, cap / 2);
-      CHECK(query_rec(cap / 2, back, DATA_LEN) == DATA_LEN && memcmp(buf, back, DATA_LEN) == 0);
+      CHECK(query_rec(cap / 2, back, DATA_LEN) == DATA_LEN &&
+            memcmp(buf, back, DATA_LEN) == 0);
       fill(buf, cap - 1);
-      CHECK(query_rec(cap - 1, back, DATA_LEN) == DATA_LEN && memcmp(buf, back, DATA_LEN) == 0);
+      CHECK(query_rec(cap - 1, back, DATA_LEN) == DATA_LEN &&
+            memcmp(buf, back, DATA_LEN) == 0);
 
       // 子进程不打印：xv6 的控制台 printf 不按行原子，多个 Agent 并发输出会互相截断。
       // 计时由父进程包住整段"创建 + 全部 wait"，除以总记录数得到聚合 ns/rec。
@@ -188,8 +191,8 @@ phase_pressure(void)
   }
   wait_ok();
 
-  printf("memstress: pressure held=%dMB refused=%d recover=ok\n", held / (1024 * 1024),
-         refused);
+  printf("memstress: pressure held=%dMB refused=%d recover=ok\n",
+         held / (1024 * 1024), refused);
 }
 
 static void
