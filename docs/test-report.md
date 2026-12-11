@@ -128,7 +128,7 @@ make fs.img
 `agentsysadmin: PASS`、`memselftest: OK`、`ctxclock: OK`、`usertests: ALL TESTS PASSED`。
 本轮没有新增失败项，可以按此快照推送。
 
-## 8. 12 月 8 日第四轮 Context 性能与冻结回归
+## 9. 12 月 8 日第四轮 Context 性能与冻结回归
 
 本轮从比赛 GitLab `dev`（`0643aa2`）构建候选源码。本地合并提交为 `d81a181014f13c676c2bb67a1fb2453991168b16`，基准代码提交为 `557606ee2271989423e9b6842e75dfb0ffaf9129`。比赛 `dev` 已包含第三轮的 A、B、C。A 分支上的新保护页和 `memstress` 仍待评审。
 
@@ -162,22 +162,3 @@ done
 ```
 
 格式检查和干净构建均通过。单核与三核的 `contextbench`、`agentevents` 均通过。三核的数字与名称调用各完成六轮，Context 演示、自动巡检、CLOCK 淘汰、配额和隔离测试均通过。完整 `usertests` 输出 `ALL TESTS PASSED`，日志恢复、普通文件孤儿恢复和目录孤儿恢复均通过。此版本作为本轮冻结候选，记录与源码一起交接。
-
-## 9. 12 月 9 日：内存线与第三轮整合合并后回归
-
-内存线（`feat/a-proc` 上 12-03 之后的四个提交：保护页、压测与调参、提交计划、演示脚本）与本报告所属的第三轮整合（GitHub `feat/c-test` @ 6931d43）合并后重跑全量，确认两线叠加没有互相破坏。
-
-| 用例 | 结果 | 关注点 |
-|---|---|---|
-| `agenttests` | PASS | 六轮工具调用与 Context 读写、错误码矩阵、FIFO 覆盖、进程隔离、2048 次创建回收 |
-| `memselftest` | OK | G1–G6：配额淘汰、参数边界、回滚、隔离、回收、地址空间保护页 |
-| `ctxclock` | OK | CLOCK 二次机会与反例判别 |
-| `memstress` | OK | 4 Agent 并发写满、96 MB 压力下创建被拒与恢复、19 个 Agent 回收 |
-| `agentevents` | PASS | 事件订阅、并行订阅与注销、定向唤醒 |
-| `agentsysadmin` | PASS | 三轮自主巡检、超预算 kill、处置后复核、决策链读回 |
-| `mem_bench`（icount） | OK | `sbrk` 单次 14 200 ns、`query_batch` 2 682 ns、`push_batch` 4 996 ns |
-| `usertests` | ALL TESTS PASSED | 惰性分配、内存上限、失败分配等原生用例无回归 |
-
-构建：`make clean && make -j$(nproc)` 通过，`kernel/kernel` 353 144 字节，`fs.img` 2 048 000 字节，仅一条 xv6 基座自带的 RWX 段链接警告。
-
-合并点在两处构建脚本：`Makefile` 的 `UPROGS` 两侧新增程序和 `test-xv6.py` 两侧新增用例函数，均按“两边都保留”解决，无内容取舍。合并后的提交序列见仓库 `git log`：导入 `6931d43` 的一次性提交（树与 GitHub 该提交完全一致）加一个合并提交。
