@@ -31,17 +31,22 @@ run() {
 }
 
 environment() {
-  git log -1 --format='source=%H%nsubject=%s'
-  git status --short
-  uname -sr
-  riscv64-linux-gnu-gcc --version
-  qemu-system-riscv64 --version
-  python3 --version
+  git log -1 --format='source=%H%nsubject=%s' || return
+  git status --short || return
+  uname -sr || return
+  riscv64-linux-gnu-gcc --version || return
+  qemu-system-riscv64 --version || return
+  python3 --version || return
   clang-format --version
 }
 
 format_check() {
-  clang-format --version | grep -F '20.1.8'
+  version=$(clang-format --version) || return
+  printf '%s\n' "$version"
+  if [ "$version" != 'clang-format version 20.1.8' ]; then
+    printf '验收使用 clang-format 20.1.8\n' >&2
+    return 1
+  fi
   clang-format --dry-run --Werror kernel/*.[ch] user/*.[ch] mkfs/*.c
 }
 
